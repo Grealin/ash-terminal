@@ -12,14 +12,15 @@ import {
   currentTaskAtom,
   currentThoughtAtom,
   isAiProcessingAtom,
+  selectedTaskIdAtom,
   pendingToolApprovalAtom,
   streamingMessageAtom
 } from '@/store/TaskStore'
 import type { AiProviderConfig } from '@shared/models'
 import { AiMode, MessageRole } from '@shared/models'
 import { AiErrorSeverity, AiTaskError } from '@shared/models/AiError'
-import { Message, Task } from '@shared/models/Task'
-import { useAtom, useAtomValue } from 'jotai'
+import { Message } from '@shared/models/Task'
+import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 
@@ -51,7 +52,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const [message, setMessage] = useState('')
   const [runMode, setRunMode] = useState<RunMode>('agent')
   const [providers, setProviders] = useState<AiProviderConfig[]>([])
-  const [selectedProviderId, setSelectedProviderId] = useAtom(activeProviderIdAtom)
+  const [selectedProviderId, setSelectedProviderId] = useAtom(activeProviderIdAtom, {
+    store: getDefaultStore()
+  })
   const [toolExecutions, setToolExecutions] = useState<ToolExecutionRecord[]>([])
   const [providerDropdownOpen, setProviderDropdownOpen] = useState(false)
   const providerDropdownRef = useRef<HTMLDivElement>(null)
@@ -69,6 +72,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   }
 
   const currentSessionId = useAtomValue(currentSessionIdAtom)
+  const setSelectedTaskId = useSetAtom(selectedTaskIdAtom)
   const [currentTask, setCurrentTask] = useAtom(currentTaskAtom)
   const [messages, setMessages] = useAtom(currentMessagesAtom)
   const [isProcessing, setIsProcessing] = useAtom(isAiProcessingAtom)
@@ -139,60 +143,6 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible])
 
-  // 初始化会话（确保 Agent 存在并加载当前任务）
-  useEffect(() => {
-    if (!currentSessionId) {
-      // 当 SSH 连接断开时，清空对话消息
-      setMessages([])
-      setStreamingMessage('')
-      setCurrentThought('')
-      setToolExecutions([])
-      setIsProcessing(false)
-      setCurrentTask(null)
-      return
-    }
-
-    const initSession = async (): Promise<void> => {
-      try {
-        setApiConfigError('') // 清除之前的错误
-
-        // 加载当前会话的任务（如果存在）
-        const task = await AIService.getCurrentTask(currentSessionId)
-        setCurrentTask(task)
-
-        // 只有在没有当前任务时才初始化新任务准备
-        // 这样避免在切换任务后清空消息
-        if (!task) {
-          await AIService.prepareNewTask(currentSessionId)
-          // 创建临时任务对象
-          const tempTask: Task = {
-            id: `temp-${Date.now()}`,
-            sessionId: currentSessionId,
-            name: '新任务',
-            createdAt: Date.now(),
-            messages: [],
-            messageCount: 0
-          }
-          setCurrentTask(tempTask)
-        }
-      } catch (error) {
-        console.error('Failed to initialize session:', error)
-        // 检查是否是 API Key 配置错误
-        const errorMessage = error instanceof Error ? error.message : String(error)
-        if (
-          errorMessage.includes('API Key 未配置') ||
-          errorMessage.includes('API Key') ||
-          errorMessage.includes('OpenAI 客户端失败')
-        ) {
-          setApiConfigError('API 配置有误，请检查您的配置后创建新的任务。')
-        }
-      }
-    }
-
-    initSession()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSessionId])
-
   // 监听 currentTask 变化，加载对应的消息列表
   useEffect(() => {
     if (!currentSessionId) {
@@ -200,6 +150,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     }
 
     const newTaskId = currentTask?.id || null
+    setSelectedTaskId(newTaskId?.startsWith('temp-') ? null : newTaskId)
     const oldTaskId = taskIdRef.current
 
     // 判断是否是临时任务升级为真实任务
@@ -211,6 +162,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     // 临时任务升级为真实任务时，保持监听器继续工作
     if (!isTempTaskUpgrade) {
       cleanupEventListeners()
+      setPendingApproval(null)
       setStreamingMessage('')
       setCurrentThought('')
       setToolExecutions([])
@@ -282,13 +234,6 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSessionId])
 
-  // 当会话切换时，清理监听器状态和重置任务引用
-  useEffect(() => {
-    cleanupEventListeners()
-    taskIdRef.current = null // 重置任务 ID 引用
-    setAiErrors([]) // 清空错误气泡
-  }, [currentSessionId])
-
   const changeSelectedProviderId = async (providerId: string): Promise<void> => {
     try {
       await AiConfigService.setActiveProvider(providerId)
@@ -299,7 +244,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   }
 
   const handleSend = async (): Promise<void> => {
-    if (!message.trim() || !currentSessionId) return
+    if (!message.trim() || !currentSessionId || isProcessing) return
 
     currentRoundIdRef.current += 1
 
@@ -337,11 +282,18 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         // 任务回答完成，重新加载任务获取最新消息
         try {
           const task = await AIService.getCurrentTask(currentSessionId)
+          if (
+            !listenersSetupRef.current ||
+            (taskIdRef.current &&
+              !taskIdRef.current.startsWith('temp-') &&
+              taskIdRef.current !== task?.id)
+          )
+            return
           if (task && task.messages) {
             setToolExecutions([])
             setMessages(task.messages)
             // 如果当前是临时任务（ID 以 temp- 开头），替换为真实任务
-            if (currentTask?.id.startsWith('temp-')) {
+            if (!currentTask || currentTask.id.startsWith('temp-')) {
               setCurrentTask(task)
             }
           }
@@ -404,6 +356,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       const taskDoneCleanup = AIService.onTaskDone(currentSessionId, () => {
         setIsProcessing(false)
+        setPendingApproval(null)
       })
 
       const taskErrorCleanup = AIService.onTaskError(currentSessionId, (error: AiTaskError) => {
@@ -463,6 +416,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     if (!currentSessionId) return
     try {
       await AIService.stopTask(currentSessionId)
+      setPendingApproval(null)
       setIsProcessing(false)
       setStreamingMessage('')
       setCurrentThought('')

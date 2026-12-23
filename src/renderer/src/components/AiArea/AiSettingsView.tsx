@@ -4,7 +4,7 @@ import { useToast } from '@/hooks'
 import { AiConfigService } from '@/services'
 import { activeProviderIdAtom } from '@/store/AiConfigAtom'
 import type { AiProviderConfig } from '@shared/models'
-import { useAtom } from 'jotai'
+import { getDefaultStore, useAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { v4 as uuidv4 } from 'uuid'
@@ -73,7 +73,9 @@ interface ProvidersSettingsProps {
 
 const ProvidersSettings: React.FC<ProvidersSettingsProps> = ({ isVisible }) => {
   const [providers, setProviders] = useState<AiProviderConfig[]>([])
-  const [activeProviderId, setActiveProviderId] = useAtom(activeProviderIdAtom)
+  const [activeProviderId, setActiveProviderId] = useAtom(activeProviderIdAtom, {
+    store: getDefaultStore()
+  })
   const [editingProvider, setEditingProvider] = useState<AiProviderConfig | null>(null)
   const [isCreating, setIsCreating] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)

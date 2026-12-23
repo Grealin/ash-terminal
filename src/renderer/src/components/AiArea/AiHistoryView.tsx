@@ -375,7 +375,7 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
                 key={task.id}
                 className={twMerge(
                   'p-4 cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-[var(--color-bg-tertiary)]',
-                  selectedTaskId === task.id && 'bg-[var(--ash-accent)]-subtle',
+                  selectedTaskId === task.id && 'bg-[var(--ash-accent)]/10',
                   isLoading && 'pointer-events-none opacity-60'
                 )}
                 onClick={() => {

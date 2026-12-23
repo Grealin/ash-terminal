@@ -11,7 +11,7 @@ import {
 import { Task } from '@shared/models/Task'
 import { useAtomValue, useSetAtom } from 'jotai'
 import type { ComponentProps } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { AiChatView } from './AiChatView'
 import { AiHistoryView } from './AiHistoryView'
@@ -50,6 +50,42 @@ export const AiAgentContent: React.FC = () => {
   const setCurrentThought = useSetAtom(currentThoughtAtom)
   const setIsProcessing = useSetAtom(isAiProcessingAtom)
   const setSelectedTaskId = useSetAtom(selectedTaskIdAtom)
+
+  // 先准备本标签的 Agent，再挂载历史与聊天，防止订阅早于 Agent 创建。
+  const [ready, setReady] = useState(!currentSessionId)
+  useEffect(() => {
+    if (!currentSessionId) return
+    let cancelled = false
+    const init = async (): Promise<void> => {
+      await Promise.resolve()
+      if (cancelled) return
+      try {
+        const task = await AIService.getCurrentTask(currentSessionId)
+        if (cancelled) return
+        setCurrentTask(
+          task ?? {
+            id: `temp-${Date.now()}`,
+            sessionId: currentSessionId,
+            name: '新任务',
+            createdAt: Date.now(),
+            messages: [],
+            messageCount: 0
+          }
+        )
+      } catch (error) {
+        if (!cancelled) setApiConfigError(`会话初始化失败：${String(error)}`)
+      } finally {
+        if (!cancelled) setReady(true)
+      }
+    }
+    void init()
+    return () => {
+      cancelled = true
+    }
+  }, [currentSessionId, setCurrentTask])
+
+  if (!ready)
+    return <div className="p-3 text-sm text-[var(--color-text-secondary)]">正在加载会话…</div>
 
   const handleNewTask = async (): Promise<void> => {
     // 如果当前任务正在执行，先停止它
@@ -116,7 +152,7 @@ export const AiAgentContent: React.FC = () => {
           <AiHistoryView onViewChange={setCurrentView} isVisible={currentView === 'history'} />
         </div>
         <div className={currentView === 'settings' ? 'h-full' : 'hidden'}>
-          <AiSettingsView />
+          {currentView === 'settings' && <AiSettingsView />}
         </div>
       </div>
     </div>
