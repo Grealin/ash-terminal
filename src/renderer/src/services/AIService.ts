@@ -174,6 +174,13 @@ export class AIService {
     return window.ai.onTaskDone(sessionId, callback)
   }
 
+  static onTaskRetry(
+    sessionId: string,
+    callback: (data: { retry: number; maxRetries: number; delayMs: number }) => void
+  ): () => void {
+    return window.ai.onTaskRetry(sessionId, callback)
+  }
+
   /**
    * 监听任务切换事件
    */

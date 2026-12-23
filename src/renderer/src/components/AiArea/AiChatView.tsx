@@ -62,6 +62,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const [aiErrors, setAiErrors] = useState<
     Array<{ id: string; error: AiTaskError; timestamp: number }>
   >([])
+  const [retryNotice, setRetryNotice] = useState<{
+    retry: number
+    maxRetries: number
+    deadline: number
+  } | null>(null)
+  const [retrySeconds, setRetrySeconds] = useState(0)
 
   // 合并外部和内部的错误状态
   const displayError = externalApiConfigError || apiConfigError
@@ -95,6 +101,16 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   useEffect(() => {
     scrollToBottom()
   }, [messages, streamingMessage, currentThought, toolExecutions])
+
+  useEffect(() => {
+    if (!retryNotice) return
+    const updateCountdown = (): void => {
+      setRetrySeconds(Math.max(0, Math.ceil((retryNotice.deadline - Date.now()) / 1000)))
+    }
+    updateCountdown()
+    const timer = setInterval(updateCountdown, 250)
+    return () => clearInterval(timer)
+  }, [retryNotice])
 
   // 加载供应商列表
   useEffect(() => {
@@ -271,14 +287,17 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       // 设置新的监听器
       const streamCleanup = AIService.onTaskStream(currentSessionId, (data) => {
+        setRetryNotice(null)
         setStreamingMessage((prev) => prev + data.content)
       })
 
       const thoughtCleanup = AIService.onTaskThought(currentSessionId, (data) => {
+        setRetryNotice(null)
         setCurrentThought(data.content)
       })
 
       const answerCleanup = AIService.onTaskAnswer(currentSessionId, async () => {
+        setRetryNotice(null)
         // 任务回答完成，重新加载任务获取最新消息
         try {
           const task = await AIService.getCurrentTask(currentSessionId)
@@ -305,6 +324,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       })
 
       const toolCallCleanup = AIService.onTaskToolCall(currentSessionId, (data) => {
+        setRetryNotice(null)
         const recordId = `tool-${Date.now()}-${Math.random()}`
         const roundId = currentRoundIdRef.current
         setToolExecutions((prev) => [
@@ -321,6 +341,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       })
 
       const toolResultCleanup = AIService.onTaskToolResult(currentSessionId, (data) => {
+        setRetryNotice(null)
         setToolExecutions((prev) => {
           // 查找最近的匹配工具调用记录
           const lastCallIndex = [...prev]
@@ -355,11 +376,21 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       })
 
       const taskDoneCleanup = AIService.onTaskDone(currentSessionId, () => {
+        setRetryNotice(null)
         setIsProcessing(false)
         setPendingApproval(null)
       })
 
+      const taskRetryCleanup = AIService.onTaskRetry(currentSessionId, (data) => {
+        setRetryNotice({
+          retry: data.retry,
+          maxRetries: data.maxRetries,
+          deadline: Date.now() + data.delayMs
+        })
+      })
+
       const taskErrorCleanup = AIService.onTaskError(currentSessionId, (error: AiTaskError) => {
+        setRetryNotice(null)
         console.error('Task error:', error)
         setIsProcessing(false)
 
@@ -396,6 +427,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         toolCallCleanup,
         toolResultCleanup,
         taskDoneCleanup,
+        taskRetryCleanup,
         taskErrorCleanup
       ]
     }
@@ -416,6 +448,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     if (!currentSessionId) return
     try {
       await AIService.stopTask(currentSessionId)
+      setRetryNotice(null)
       setPendingApproval(null)
       setIsProcessing(false)
       setStreamingMessage('')
@@ -857,6 +890,25 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       {/* 输入框区域 */}
       <div className="border-t border-gray-200 dark:border-[var(--color-border-primary)] p-3">
+        {retryNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-xs text-[var(--color-text-primary)]"
+          >
+            <Icon
+              name="loader-2"
+              size="sm"
+              className="motion-safe:animate-spin text-[var(--color-warning)]"
+            />
+            <span>
+              {retrySeconds > 0
+                ? `API 请求频率受限，${retrySeconds} 秒后自动重试`
+                : 'API 限流等待结束，正在重新请求'}
+              （第 {retryNotice.retry}/{retryNotice.maxRetries} 次）
+            </span>
+          </div>
+        )}
         {/* 输入框 */}
         <div className="relative">
           <textarea
