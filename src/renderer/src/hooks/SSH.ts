@@ -1,69 +1,54 @@
 import { SSHService } from '@/services'
-import { currentSessionIdAtom, sessionsAtom } from '@/store'
-import { SSHConfig } from '@shared/models'
-import { useAtom } from 'jotai'
-import { useCallback } from 'react'
+import { updateTabAtom, type SessionTab } from '@/store'
+import { useSetAtom } from 'jotai'
+import { useEffect, type RefObject } from 'react'
+import type { Terminal } from 'xterm'
 
-export const useSSHSession = (): {
-  sessions: SSHConfig[]
-  currentSessionId: string | null
-  loadSessions: () => Promise<void>
-  connectToSession: (session: SSHConfig) => Promise<{ success: boolean; error?: string }>
-  disconnectCurrentSession: () => Promise<{ success: boolean; error?: string }>
-} => {
-  const [sessions, setSessions] = useAtom(sessionsAtom)
-  const [currentSessionId, setCurrentSessionId] = useAtom(currentSessionIdAtom)
-
-  const loadSessions = useCallback(async () => {
-    try {
-      const sessionList = await SSHService.getSessions()
-      setSessions(sessionList)
-    } catch (error) {
-      console.error('Failed to load sessions:', error)
-    }
-  }, [setSessions])
-
-  const connectToSession = useCallback(
-    async (session: SSHConfig) => {
-      try {
-        const result = await SSHService.connectSSH(session)
-        if (result.success) {
-          setCurrentSessionId(session.id)
-          return { success: true }
-        } else {
-          return { success: false, error: result.error }
-        }
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'Connection failed'
-        }
-      }
-    },
-    [setCurrentSessionId]
-  )
-
-  const disconnectCurrentSession = useCallback(async () => {
-    if (currentSessionId) {
-      try {
-        await SSHService.disconnectSSH(currentSessionId)
-        setCurrentSessionId(null)
-        return { success: true }
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'Disconnect failed'
-        }
+// 生命周期只跟随标签实例，不跟随当前选择。清理和重新打开的 IPC 按发送顺序执行。
+export function useTerminalConnection(
+  { id, generation, config }: SessionTab,
+  terminalRef: RefObject<Terminal | null>
+): void {
+  const update = useSetAtom(updateTabAtom)
+  useEffect(() => {
+    const terminal = terminalRef.current
+    if (!terminal) return
+    let ended = false
+    let started = false
+    const cleanups: Array<() => void> = []
+    const end = (reason?: string): void => {
+      if (ended) return
+      ended = true
+      cleanups.forEach((cleanup) => cleanup())
+      if (started) void SSHService.disconnectSSH(id).catch(console.error)
+      if (reason) {
+        terminal.writeln(`\r\n${reason}`)
+        update(generation, 'disconnected')
       }
     }
-    return { success: true }
-  }, [currentSessionId, setCurrentSessionId])
-
-  return {
-    sessions,
-    currentSessionId,
-    loadSessions,
-    connectToSession,
-    disconnectCurrentSession
-  }
+    const connect = async (): Promise<void> => {
+      // StrictMode 的首次试挂载会同步清理，不为它发起真实连接。
+      await Promise.resolve()
+      if (ended) return
+      started = true
+      terminal.writeln(`正在连接 ${config.name}…`)
+      const result = await SSHService.connectSSH(config)
+      if (ended) return
+      if (!result.success) throw new Error(result.error || '连接失败')
+      cleanups.push(
+        SSHService.onShellData(id, (data) => terminal.write(data)),
+        SSHService.onShellClose(id, () => end('连接已断开')),
+        SSHService.onShellError(id, (error) => end(`Shell 错误：${error}`))
+      )
+      await SSHService.createInteractiveShell(id)
+      if (ended) return
+      const input = terminal.onData((data) => {
+        void SSHService.writeToShell(id, data).catch((error) => end(String(error)))
+      })
+      cleanups.push(() => input.dispose())
+      update(generation, 'connected')
+    }
+    void connect().catch((error) => end(`连接失败：${String(error)}`))
+    return () => end()
+  }, [config, generation, id, terminalRef, update])
 }

@@ -1,41 +1,17 @@
-import { sshConnectionStatusAtom } from '@/store'
-import { useAtom } from 'jotai'
-import { useCallback } from 'react'
+import { sshConnectionStatusAtom, type SSHConnectionStatus } from '@/store'
+import { useAtomValue } from 'jotai'
 
 export const useSSHConnection = (): {
-  connectionStatus: 'connected' | 'connecting' | 'disconnected'
-  setConnecting: () => void
-  setConnected: () => void
-  setDisconnected: () => void
+  connectionStatus: SSHConnectionStatus
   isConnected: boolean
   isConnecting: boolean
   isDisconnected: boolean
 } => {
-  const [connectionStatus, setConnectionStatus] = useAtom(sshConnectionStatusAtom)
-
-  const setConnecting = useCallback(() => {
-    setConnectionStatus('connecting')
-  }, [setConnectionStatus])
-
-  const setConnected = useCallback(() => {
-    setConnectionStatus('connected')
-  }, [setConnectionStatus])
-
-  const setDisconnected = useCallback(() => {
-    setConnectionStatus('disconnected')
-  }, [setConnectionStatus])
-
-  const isConnected = connectionStatus === 'connected'
-  const isConnecting = connectionStatus === 'connecting'
-  const isDisconnected = connectionStatus === 'disconnected'
-
+  const connectionStatus = useAtomValue(sshConnectionStatusAtom)
   return {
     connectionStatus,
-    setConnecting,
-    setConnected,
-    setDisconnected,
-    isConnected,
-    isConnecting,
-    isDisconnected
+    isConnected: connectionStatus === 'connected',
+    isConnecting: connectionStatus === 'connecting',
+    isDisconnected: connectionStatus === 'disconnected'
   }
 }

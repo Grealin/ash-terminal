@@ -1,12 +1,19 @@
 import { Icon } from '@/components/Icon'
 import { ConfirmModal } from '@/components/Modal/GeneralModal'
-import { useModalSession, useSSHConnection, useToast } from '@/hooks'
+import { useModalSession, useToast } from '@/hooks'
 import { SSHService } from '@/services'
-import { currentSessionIdAtom, editingSessionAtom, sessionsAtom } from '@/store'
+import {
+  activeTerminalSessionsAtom,
+  selectedTabIdAtom,
+  openTabAtom,
+  editingSessionAtom,
+  sessionsAtom
+} from '@/store'
 import { SSHConfig } from '@shared/models'
-import { useAtom } from 'jotai'
+import type { SessionTab } from '@/store'
+import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import type { ComponentProps } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 
 export const SessionListMain: React.FC<ComponentProps<'div'>> = ({
@@ -29,17 +36,15 @@ export const SessionListMain: React.FC<ComponentProps<'div'>> = ({
 
 export const SessionListContent: React.FC = () => {
   const [sessions, setSessions] = useAtom(sessionsAtom)
-  const [currentSessionId, setCurrentSessionId] = useAtom(currentSessionIdAtom)
+  const currentSessionId = useAtomValue(selectedTabIdAtom)
+  const tabs = useAtomValue(activeTerminalSessionsAtom)
+  const openTab = useSetAtom(openTabAtom)
+  const findTab = (id: string): SessionTab | undefined => tabs.find((tab) => tab.id === id)
   const [, setEditingSession] = useAtom(editingSessionAtom)
   const { openModal } = useModalSession()
-  const { setConnecting, setConnected, setDisconnected, isConnecting, isConnected } =
-    useSSHConnection()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [pendingDeleteSession, setPendingDeleteSession] = useState<SSHConfig | null>(null)
-  const [connectingId, setConnectingId] = useState<SSHConfig['id'] | null>(null)
   const toast = useToast()
-  // 用于检测 isConnected 上升沿（只在从 false -> true 时触发提示）
-  const prevConnectedRef = useRef<boolean>(isConnected)
 
   // 初始化加载会话列表
   useEffect(() => {
@@ -60,9 +65,8 @@ export const SessionListContent: React.FC = () => {
   }
 
   const handleEditSession = (session: SSHConfig): void => {
-    // 已连接状态下禁止编辑当前激活的会话
-    if (isConnected && currentSessionId === session.id) {
-      toast.simple('当前会话已连接，请先断开再编辑', { type: 'warning' })
+    if (findTab(session.id)) {
+      toast.simple('请先关闭该会话的标签页再编辑', { type: 'warning' })
       return
     }
     setEditingSession(session)
@@ -71,9 +75,8 @@ export const SessionListContent: React.FC = () => {
 
   // 触发删除确认
   const handleAskDelete = (session: SSHConfig): void => {
-    // 如果待删除会话为当前激活（连接中或已连接）的会话，则取消删除
-    if (session.id === currentSessionId && (isConnected || isConnecting)) {
-      toast.simple('当前激活会话不能删除', { type: 'warning' })
+    if (findTab(session.id)) {
+      toast.simple('请先关闭该会话的标签页再删除', { type: 'warning' })
       return
     }
     setPendingDeleteSession(session)
@@ -84,19 +87,15 @@ export const SessionListContent: React.FC = () => {
   const handleConfirmDelete = async (): Promise<void> => {
     if (!pendingDeleteSession) return
     const sessionId = pendingDeleteSession.id
-    // 二次防护：如果待删除会话为当前激活（连接中或已连接）的会话，则取消删除
-    if (sessionId === currentSessionId && (isConnected || isConnecting)) {
+    if (findTab(sessionId)) {
       setConfirmOpen(false)
       setPendingDeleteSession(null)
-      toast.simple('当前激活会话不能删除', { type: 'warning' })
+      toast.simple('请先关闭该会话的标签页再删除', { type: 'warning' })
       return
     }
     try {
       await SSHService.deleteSession(sessionId)
       setSessions((prev) => prev.filter((s) => s.id !== sessionId))
-      if (currentSessionId === sessionId) {
-        setCurrentSessionId(null)
-      }
     } catch (error) {
       console.error('Failed to delete session:', error)
     } finally {
@@ -104,48 +103,6 @@ export const SessionListContent: React.FC = () => {
       setPendingDeleteSession(null)
     }
   }
-
-  const handleConnectSession = async (session: SSHConfig): Promise<void> => {
-    try {
-      // 如果已有连接，禁止再连接其他会话，给出提示
-      if (isConnected && currentSessionId) {
-        // 如果是当前已连接的会话，忽略；否则提示先断开
-        if (currentSessionId !== session.id) {
-          toast.simple('请先断开当前会话链接', { type: 'warning' })
-        } else {
-          toast.simple('当前会话已连接', { type: 'info' })
-        }
-        return
-      }
-      setConnectingId(session.id)
-      setConnecting()
-      const result = await SSHService.connectSSH(session)
-      if (result.success) {
-        setCurrentSessionId(session.id)
-        setConnected()
-      } else {
-        setDisconnected()
-        console.error('Connection failed:', result.error)
-        // 通过全局 Toast 提示错误
-        toast.simple(`连接失败: ${result.error}`, { type: 'error' })
-      }
-    } catch (error) {
-      setDisconnected()
-      console.error('Failed to connect:', error)
-      toast.simple(`连接失败: ${(error as Error).message}`, { type: 'error' })
-    } finally {
-      setConnectingId(null)
-    }
-  }
-
-  // 监听连接状态，上升沿触发一次 Toast
-  useEffect(() => {
-    if (!prevConnectedRef.current && isConnected && currentSessionId) {
-      // 连接刚刚建立 -> 全局 Toast
-      toast.simple('会话已成功连接', { type: 'success' })
-    }
-    prevConnectedRef.current = isConnected
-  }, [isConnected, currentSessionId, toast])
 
   return (
     <div className="flex flex-col h-full p-3 pb-0 bg-[var(--color-bg-primary)] ">
@@ -169,7 +126,7 @@ export const SessionListContent: React.FC = () => {
             className={twMerge(
               'p-2 rounded-lg border transition-all cursor-pointer',
               currentSessionId === session.id
-                ? 'border-[var(--ash-accent)] bg-[var(--ash-accent)]-subtle'
+                ? 'border-[var(--ash-accent)] bg-[var(--ash-accent)]/10'
                 : 'border-gray-200 dark:border-[var(--color-border-primary)] hover:border-gray-300 dark:hover:border-gray-600'
             )}
           >
@@ -177,6 +134,9 @@ export const SessionListContent: React.FC = () => {
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-sm text-[var(--color-text-primary)] truncate">
                   {session.name}
+                  {findTab(session.id)?.status === 'connected' && (
+                    <span className="ml-2 text-xs text-[var(--color-success)]">已连接</span>
+                  )}
                 </div>
                 <div className="text-xs text-[var(--color-text-tertiary)] truncate">
                   {session.username}@{session.host}:{session.port}
@@ -184,28 +144,11 @@ export const SessionListContent: React.FC = () => {
               </div>
               <div className="flex items-center space-x-1 ml-2">
                 <button
-                  onClick={(): Promise<void> => handleConnectSession(session)}
-                  disabled={
-                    // 连接过程中所有按钮都禁用（包括正在连接的那一个）
-                    isConnecting
-                  }
-                  className={twMerge(
-                    'p-1 rounded transition-colors',
-                    isConnecting
-                      ? connectingId === session.id
-                        ? 'text-gray-400 cursor-not-allowed'
-                        : 'text-gray-300 cursor-not-allowed'
-                      : 'text-green-600 hover:bg-green-100 dark:hover:bg-green-900/20'
-                  )}
-                  title={
-                    isConnecting
-                      ? connectingId === session.id
-                        ? '连接中...'
-                        : '等待当前连接完成...'
-                      : '连接'
-                  }
+                  onClick={() => openTab(session)}
+                  className="p-1 rounded text-green-600 hover:bg-green-100 dark:hover:bg-green-900/20"
+                  title={findTab(session.id)?.status === 'connected' ? '切换到该终端' : '连接'}
                 >
-                  {isConnecting && connectingId === session.id ? (
+                  {findTab(session.id)?.status === 'connecting' ? (
                     <Icon name="loader-2" size="sm" className="animate-spin" />
                   ) : (
                     <Icon name="zap" size="sm" />
@@ -213,14 +156,8 @@ export const SessionListContent: React.FC = () => {
                 </button>
                 <button
                   onClick={() => handleEditSession(session)}
-                  disabled={isConnecting}
-                  className={twMerge(
-                    'p-1 rounded transition-colors',
-                    isConnecting
-                      ? 'text-gray-300 cursor-not-allowed'
-                      : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'
-                  )}
-                  title={isConnecting ? '连接中，请等待...' : '编辑'}
+                  className="p-1 rounded text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  title="编辑"
                 >
                   <Icon name="pencil" size="sm" />
                 </button>
@@ -250,7 +187,7 @@ export const SessionListContent: React.FC = () => {
         }}
         onConfirm={handleConfirmDelete}
         title="确认删除"
-        message={`确定要删除会话${pendingDeleteSession ? `「${pendingDeleteSession.name}」` : ''}吗？此操作不可撤销。`}
+        message={`确定要删除会话${pendingDeleteSession ? `「${pendingDeleteSession.name}」` : ''}吗？该会话的 AI 历史也将删除，无法撤销。`}
         confirmText="删除"
         cancelText="取消"
       />
