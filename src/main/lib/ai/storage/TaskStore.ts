@@ -175,14 +175,14 @@ export class TaskStore {
    * 更新任务名称
    */
   updateTaskName(taskId: string, newName: string): boolean {
-    return taskRepository.updateTaskName(taskId, newName)
+    return taskRepository.updateTaskName(this.sessionId, taskId, newName)
   }
 
   /**
    * 删除任务（级联删除所有消息）
    */
   deleteTask(taskId: string): boolean {
-    const deleted = taskRepository.deleteTask(taskId)
+    const deleted = taskRepository.deleteTask(this.sessionId, taskId)
 
     // 如果删除的是当前任务，清除当前任务 ID
     if (deleted && taskId === this.currentTaskId) {

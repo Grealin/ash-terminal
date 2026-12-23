@@ -90,29 +90,29 @@ export class TaskRepository {
   /**
    * 更新任务名称
    */
-  updateTaskName(taskId: string, name: string): boolean {
+  updateTaskName(sessionId: string, taskId: string, name: string): boolean {
     const db = getDB()
     const stmt = db.prepare(`
       UPDATE tasks
       SET name = ?
-      WHERE id = ?
+      WHERE id = ? AND sessionId = ?
     `)
 
-    const result = stmt.run(name, taskId)
+    const result = stmt.run(name, taskId, sessionId)
     return result.changes > 0
   }
 
   /**
    * 删除任务（级联删除所有消息）
    */
-  deleteTask(taskId: string): boolean {
+  deleteTask(sessionId: string, taskId: string): boolean {
     const db = getDB()
     const stmt = db.prepare(`
       DELETE FROM tasks
-      WHERE id = ?
+      WHERE id = ? AND sessionId = ?
     `)
 
-    const result = stmt.run(taskId)
+    const result = stmt.run(taskId, sessionId)
     return result.changes > 0
   }
 
