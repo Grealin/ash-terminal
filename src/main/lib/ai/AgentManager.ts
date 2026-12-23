@@ -1,4 +1,5 @@
 import { AiMode } from '@shared/models'
+import { getSSH } from '../SSHPool'
 import { executeSSHCommand } from '../Command'
 import { Agent, AgentEvent } from './core/Agent'
 
@@ -30,8 +31,13 @@ class AgentPool {
       throw new Error(`Agent already exists for session: ${sessionId}`)
     }
 
-    // 自动获取系统信息
+    const connection = getSSH(sessionId)
+    if (!connection) throw new Error('SSH 会话已关闭')
     const operatingSystem = config.operatingSystem || (await this.getOperatingSystem(sessionId))
+
+    if (getSSH(sessionId) !== connection) throw new Error('SSH 会话已更换')
+    const existing = this.agents.get(sessionId)
+    if (existing) return existing
 
     const fullConfig: AgentConfig = {
       sessionId,
@@ -50,8 +56,7 @@ class AgentPool {
   removeAgent(sessionId: string): boolean {
     const agent = this.agents.get(sessionId)
     if (agent) {
-      agent.stop()
-      agent.removeAllListeners()
+      agent.dispose()
       return this.agents.delete(sessionId)
     }
     return false
@@ -62,8 +67,7 @@ class AgentPool {
    */
   clear(): void {
     this.agents.forEach((agent) => {
-      agent.stop()
-      agent.removeAllListeners()
+      agent.dispose()
     })
     this.agents.clear()
   }

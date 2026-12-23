@@ -55,7 +55,10 @@ const TRUNCATION_CONFIG = {
  */
 export class ToolManager extends EventEmitter {
   private tools: Map<string, BaseTool>
-  private pendingApprovals: Map<string, (response: ApprovalResponse) => void>
+  private pendingApprovals: Map<
+    string,
+    { sessionId: string; resolve: (response: ApprovalResponse) => void }
+  >
   private pendingTimeouts: Map<string, NodeJS.Timeout> // 修复问题3：保存超时定时器引用
 
   constructor() {
@@ -266,7 +269,7 @@ export class ToolManager extends EventEmitter {
 
     // 创建 Promise 等待批准响应
     const approvalPromise = new Promise<ApprovalResponse>((resolve) => {
-      this.pendingApprovals.set(requestId, resolve)
+      this.pendingApprovals.set(requestId, { sessionId, resolve })
 
       // 设置超时（60秒）- 修复问题3：保存超时定时器引用
       const timeoutId = setTimeout(() => {
@@ -307,7 +310,15 @@ export class ToolManager extends EventEmitter {
         this.pendingTimeouts.delete(response.requestId)
       }
 
-      resolver(response)
+      resolver.resolve(response)
+    }
+  }
+
+  cancelApprovals(sessionId: string): void {
+    for (const [requestId, pending] of this.pendingApprovals) {
+      if (pending.sessionId === sessionId) {
+        this.handleApprovalResponse({ requestId, approved: false, reason: '任务已停止' })
+      }
     }
   }
 

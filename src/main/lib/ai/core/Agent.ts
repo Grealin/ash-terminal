@@ -53,7 +53,8 @@ export class Agent extends EventEmitter {
     this.config = config
     this.promptProvider = new PromptProvider()
     this.taskStore = taskStoreManager.getStore(config.sessionId)
-    this.initializeOpenAI()
+    // 历史查看无需模型配置。取消后迟到的错误也不能触发 EventEmitter 未处理异常。
+    this.on(AgentEvent.ERROR, () => undefined)
   }
 
   /**
@@ -140,10 +141,9 @@ export class Agent extends EventEmitter {
       return
     }
 
-    if (!this.openai) {
-      this.emit(AgentEvent.ERROR, { message: 'OpenAI 客户端未初始化' })
-      return
-    }
+    this.openai = null
+    this.initializeOpenAI()
+    if (!this.openai) return
 
     this.isRunning = true
 
@@ -493,6 +493,7 @@ export class Agent extends EventEmitter {
 
       // 执行工具
       const result = await toolManager.executeTool(toolName, context, params)
+      if (!this.isRunning) return
 
       // 发送工具执行结果事件
       this.emit(AgentEvent.TOOL_RESULT, {
@@ -591,6 +592,14 @@ export class Agent extends EventEmitter {
   stop(): void {
     this.isRunning = false
     this.currentAbortController?.abort()
+    toolManager.cancelApprovals(this.config.sessionId)
+  }
+
+  dispose(): void {
+    this.stop()
+    this.removeAllListeners()
+    // 被取消的异步调用仍可能在释放后报告错误。
+    this.on(AgentEvent.ERROR, () => undefined)
   }
 
   /**
@@ -781,6 +790,7 @@ export class Agent extends EventEmitter {
 
       // 执行工具
       const result = await toolManager.executeTool(name, context, params)
+      if (!this.isRunning) return
 
       // 发送工具执行结果事件
       this.emit(AgentEvent.TOOL_RESULT, {
