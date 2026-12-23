@@ -17,6 +17,8 @@ export class SSH2Wrapper extends EventEmitter {
   private client: Client
   private connected: boolean = false
   private shell: Channel | null = null
+  private cancelConnect?: () => void
+  private disposed = false
   private shellPid: number | null = null
 
   constructor() {
@@ -36,10 +38,7 @@ export class SSH2Wrapper extends EventEmitter {
    * 连接到SSH服务器
    */
   async connect(config: SSHConfig): Promise<void> {
-    // 如果已经连接，先断开
-    if (this.connected) {
-      this.dispose()
-    }
+    if (this.disposed || this.connected || this.cancelConnect) throw new Error('连接已使用')
 
     return new Promise((resolve, reject) => {
       const connectConfig: ConnectConfig = {
@@ -109,30 +108,28 @@ export class SSH2Wrapper extends EventEmitter {
         }
       }
 
-      // 设置连接超时为3分钟
-      const connectionTimeout = setTimeout(() => {
+      const timeout = setTimeout(() => fail(new Error('SSH 连接超时')), 180000)
+      const fail = (error: Error): void => {
+        clearTimeout(timeout)
+        this.cancelConnect = undefined
+        const wasConnected = this.connected
         this.connected = false
-        this.client.end()
-        reject(new Error('Connection timeout after 3 minutes'))
-      }, 180000) // 3分钟 = 180,000毫秒
-
-      this.client.on('ready', () => {
-        clearTimeout(connectionTimeout)
+        reject(error)
+        if (wasConnected) this.emit('close')
+      }
+      this.cancelConnect = () => fail(new Error('连接已取消'))
+      this.client.once('ready', () => {
+        if (this.disposed || !this.cancelConnect) {
+          this.client.end()
+          return
+        }
+        clearTimeout(timeout)
+        this.cancelConnect = undefined
         this.connected = true
         resolve()
       })
-
-      this.client.on('error', (err) => {
-        clearTimeout(connectionTimeout)
-        this.connected = false
-        reject(err)
-      })
-
-      this.client.on('close', () => {
-        clearTimeout(connectionTimeout)
-        this.connected = false
-      })
-
+      this.client.on('error', fail)
+      this.client.once('close', () => fail(new Error('SSH 连接已关闭')))
       this.client.connect(connectConfig)
     })
   }
@@ -192,16 +189,14 @@ export class SSH2Wrapper extends EventEmitter {
    * 关闭连接，彻底清理所有监听器
    */
   dispose(): void {
-    // 先关闭交互式 Shell channel
+    if (this.disposed) return
+    this.disposed = true
+    this.cancelConnect?.()
+    this.connected = false
     this.closeShell()
-    // 移除 SSH2Wrapper 自身的所有 EventEmitter 监听器
     this.removeAllListeners()
-    if (this.client) {
-      this.connected = false
-      // 移除 ssh2 Client 上的所有监听器
-      this.client.removeAllListeners()
-      this.client.end()
-    }
+    // 保留 client 的 error 处理器，接收断开过程中迟到的错误。
+    this.client.destroy()
   }
 
   /**
@@ -231,8 +226,10 @@ export class SSH2Wrapper extends EventEmitter {
       throw new Error('SSH connection not established')
     }
 
+    if (this.shell) throw new Error('Shell already created')
     // 在创建 PTY shell 之前，记录当前用户的 shell 进程快照
     const beforePids = await this.getShellProcessPids()
+    if (!this.connected) throw new Error('连接已断开')
 
     return new Promise((resolve, reject) => {
       this.client.shell(
@@ -249,11 +246,17 @@ export class SSH2Wrapper extends EventEmitter {
             return
           }
 
+          if (!this.connected || this.shell) {
+            stream.end()
+            reject(new Error('Shell 已失效'))
+            return
+          }
           this.shell = stream
 
           // 转发shell数据
-          stream.on('data', (data: Buffer) => {
-            this.emit('data', data.toString())
+          stream.setEncoding('utf8')
+          stream.on('data', (data: string) => {
+            this.emit('data', data)
           })
 
           stream.on('close', () => {
@@ -263,7 +266,10 @@ export class SSH2Wrapper extends EventEmitter {
           })
 
           stream.on('error', (error: Error) => {
-            this.emit('error', error)
+            if (this.shell === stream) {
+              if (this.listenerCount('error')) this.emit('error', error)
+              this.emit('close')
+            }
           })
 
           try {
@@ -304,13 +310,9 @@ export class SSH2Wrapper extends EventEmitter {
    */
   private async getShellProcessPids(): Promise<Set<number>> {
     try {
-      const userResult = await this.execCommand('whoami')
-      const user = userResult.stdout.trim()
-      if (!user) return new Set()
-
-      // 匹配 bash/sh/zsh/fish，兼容 login shell 的 - 前缀（如 -bash）
+      // 只比较有控制终端的 shell，排除快照命令自身。
       const result = await this.execCommand(
-        `ps -u ${user} -o pid,comm --no-headers 2>/dev/null | awk '$2 ~ /^-?(bash|sh|zsh|fish)$/ {print $1}'`
+        `LC_ALL=C ps -u "$(whoami)" -o pid,tty,comm --no-headers | awk '$2 !~ /^[?]/ && $3 ~ /^-?(bash|sh|zsh|fish|ash|dash)$/ {print $1}'`
       )
       if (result.code !== 0) return new Set()
 
@@ -332,17 +334,23 @@ export class SSH2Wrapper extends EventEmitter {
     // 获取创建后的 shell 进程快照
     const afterPids = await this.getShellProcessPids()
 
-    // 找出新增的 PID
-    const newPid = [...afterPids].find((p) => !beforePids.has(p))
-
-    if (newPid) {
-      this.shellPid = newPid
-    } else if (afterPids.size > 0) {
-      // 回退：取最高 PID（最新的进程）
-      this.shellPid = Math.max(...afterPids)
-    } else {
-      console.warn('[SSH2Wrapper] 未能通过进程快照对比找到 Shell PID')
-    }
+    if (!this.shell) return
+    const candidates = [...afterPids].filter(
+      (pid) => Number.isSafeInteger(pid) && pid > 0 && !beforePids.has(pid)
+    )
+    // Linux 同账号并行登录时按 SSH 传输连接核对；不猜测最大 PID。
+    if (!candidates.length) return
+    const match = await this.execCommand(
+      `if [ -n "$SSH_CONNECTION" ] && [ -d /proc/self ]; then for pid in ${candidates.join(' ')}; do grep -Fzxq "SSH_CONNECTION=$SSH_CONNECTION" /proc/$pid/environ 2>/dev/null && echo "$pid"; done; exit 0; else exit 1; fi`
+    )
+    if (!this.shell) return
+    const pid =
+      match.code === 0
+        ? Number(match.stdout.trim())
+        : candidates.length === 1
+          ? candidates[0]
+          : null
+    this.shellPid = pid && candidates.includes(pid) ? pid : null
   }
 
   /**
@@ -351,6 +359,7 @@ export class SSH2Wrapper extends EventEmitter {
   closeShell(): void {
     if (this.shell) {
       this.shell.removeAllListeners()
+      this.shell.on('error', () => {})
       this.shell.end()
       this.shell = null
       this.shellPid = null

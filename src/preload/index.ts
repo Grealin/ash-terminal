@@ -182,7 +182,7 @@ const ssh = {
       }
     }
     ipcRenderer.on('shell-data', subscription)
-    ipcRenderer.invoke('onShellData', sessionId)
+    ipcRenderer.invoke('onShellData', sessionId).catch(console.error)
     return () => ipcRenderer.removeListener('shell-data', subscription)
   },
 
@@ -194,7 +194,7 @@ const ssh = {
       }
     }
     ipcRenderer.on('shell-close', subscription)
-    ipcRenderer.invoke('onShellClose', sessionId)
+    ipcRenderer.invoke('onShellClose', sessionId).catch(console.error)
     return () => ipcRenderer.removeListener('shell-close', subscription)
   },
 
@@ -210,7 +210,7 @@ const ssh = {
       }
     }
     ipcRenderer.on('shell-error', subscription)
-    ipcRenderer.invoke('onShellError', sessionId)
+    ipcRenderer.invoke('onShellError', sessionId).catch(console.error)
     return () => ipcRenderer.removeListener('shell-error', subscription)
   },
 

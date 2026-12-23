@@ -1,4 +1,4 @@
-import { initConfigStore, initSessionStore, initSubscriptionCleanup } from '@/lib'
+import { disconnectAllSSH, initConfigStore, initSessionStore, initSubscriptionCleanup } from '@/lib'
 import { initAiConfigStore } from '@/lib/AiConfigStore'
 import { closeDatabase, initDatabase } from '@/lib/database/core/Database'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -37,6 +37,11 @@ function createWindow(): void {
   // 使用集中式注册表替代分散的 event.sender.on('destroyed') 模式，
   // 避免监听器累积导致 MaxListenersExceededWarning
   initSubscriptionCleanup(mainWindow.webContents)
+  mainWindow.webContents.on('destroyed', disconnectAllSSH)
+  mainWindow.webContents.on('render-process-gone', disconnectAllSSH)
+  mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) disconnectAllSSH()
+  })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
@@ -114,6 +119,7 @@ app.on('window-all-closed', () => {
 
 // 应用退出前的清理工作
 app.on('before-quit', () => {
+  disconnectAllSSH()
   // 关闭数据库连接
   closeDatabase()
 })

@@ -1,43 +1,48 @@
-import { SSHConfig } from '@shared/models'
+import type { SSHConfig } from '@shared/models'
 import { SSH2Wrapper } from './SSH2Wrapper'
 import { cleanupSubscriptions } from './Subscriptions'
+import { taskManager } from './ai/TaskManager'
 
-const sshConnections: Map<string, SSH2Wrapper> = new Map()
+// 握手前即登记，允许关闭正在连接的标签；业务操作只能获取就绪的连接。
+const connections = new Map<string, SSH2Wrapper>()
 
-export const getSSH = (sessionId: string): SSH2Wrapper | undefined => {
-  return sshConnections.get(sessionId)
+export function getSSH(id: string): SSH2Wrapper | undefined {
+  const ssh = connections.get(id)
+  return ssh?.isConnected() ? ssh : undefined
 }
 
-export const connectSSH = async (
-  config: SSHConfig
-): Promise<{ success: boolean; error?: string }> => {
+export function disconnectSSH(id: string): void {
+  const ssh = connections.get(id)
+  connections.delete(id)
+  cleanupSubscriptions(id)
   try {
-    // 如果已有同 ID 连接，先 dispose 旧连接并清理订阅
-    const existing = sshConnections.get(config.id)
-    if (existing) {
-      existing.dispose()
-      sshConnections.delete(config.id)
-      cleanupSubscriptions(config.id)
-    }
-
-    const ssh = new SSH2Wrapper()
-    await ssh.connect(config)
-    sshConnections.set(config.id, ssh)
-    return { success: true }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown connection error'
-    }
+    taskManager.closeSession(id)
+  } finally {
+    ssh?.dispose()
   }
 }
 
-export const disconnectSSH = (sessionId: string): void => {
-  const ssh = sshConnections.get(sessionId)
-  if (ssh) {
-    ssh.dispose()
-    sshConnections.delete(sessionId)
-    // 清理该会话的所有 IPC 订阅
-    cleanupSubscriptions(sessionId)
+export function disconnectAllSSH(): void {
+  for (const id of connections.keys()) disconnectSSH(id)
+}
+
+export async function connectSSH(config: SSHConfig): Promise<{ success: boolean; error?: string }> {
+  const { id } = config
+  if (connections.has(id)) disconnectSSH(id)
+  const ssh = new SSH2Wrapper()
+  connections.set(id, ssh)
+  // 先让同一次 close 的 IPC 监听器收到通知，再清理。旧实例不可关闭新连接。
+  ssh.once('close', () =>
+    queueMicrotask(() => {
+      if (connections.get(id) === ssh) disconnectSSH(id)
+    })
+  )
+  try {
+    await ssh.connect(config)
+    if (getSSH(id) !== ssh) throw new Error('连接已取消')
+    return { success: true }
+  } catch (error) {
+    if (connections.get(id) === ssh) disconnectSSH(id)
+    return { success: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
