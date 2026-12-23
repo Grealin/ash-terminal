@@ -78,29 +78,21 @@ export const MainContent: React.FC<ComponentProps<'div'>> = ({ children, classNa
 
   return (
     <div className={twMerge('flex flex-row flex-1 min-h-0 overflow-hidden', className)} {...props}>
-      {leftVisible && (
-        <>
-          <div
-            className="flex flex-col h-full shrink-0 overflow-hidden border-r border-[var(--color-border-primary)]"
-            style={{ width: leftWidth + 'px' }}
-          >
-            {childArray[0]}
-          </div>
-          <Splitter {...leftSplitter} />
-        </>
-      )}
+      <div
+        className="flex flex-col h-full shrink-0 overflow-hidden border-r border-[var(--color-border-primary)]"
+        style={{ display: leftVisible ? undefined : 'none', width: leftWidth + 'px' }}
+      >
+        {childArray[0]}
+      </div>
+      {leftVisible && <Splitter {...leftSplitter} />}
       <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">{childArray[1]}</div>
-      {rightVisible && (
-        <>
-          <Splitter {...rightSplitter} />
-          <div
-            className="flex flex-col h-full shrink-0 overflow-hidden border-l border-[var(--color-border-primary)]"
-            style={{ width: rightWidth + 'px' }}
-          >
-            {childArray[2]}
-          </div>
-        </>
-      )}
+      {rightVisible && <Splitter {...rightSplitter} />}
+      <div
+        className="flex flex-col h-full shrink-0 overflow-hidden border-l border-[var(--color-border-primary)]"
+        style={{ display: rightVisible ? undefined : 'none', width: rightWidth + 'px' }}
+      >
+        {childArray[2]}
+      </div>
     </div>
   )
 }
