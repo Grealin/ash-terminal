@@ -1,6 +1,6 @@
 import { SSHConfig } from '@shared/models'
 import { app } from 'electron'
-import { existsSync, unlinkSync } from 'fs'
+import { existsSync, renameSync } from 'fs'
 import { join } from 'path'
 import { taskManager } from './ai/TaskManager'
 import { getEnv } from './Env'
@@ -65,16 +65,11 @@ export const initSessionStore = async (): Promise<void> => {
       sessionStore.get('sessions', [])
     } catch (error) {
       console.error('Failed to initialize session store:', error)
-      // 如果是 JSON 解析错误，删除损坏的配置文件
+      // 如果是 JSON 解析错误，先保留原始文件，避免密钥变化时丢失会话
       if (error instanceof SyntaxError || (error as any).message?.includes('JSON')) {
         const configPath = join(app.getPath('userData'), 'sessions.json')
         if (existsSync(configPath)) {
-          console.log('Deleting corrupted config file:', configPath)
-          try {
-            unlinkSync(configPath)
-          } catch (unlinkError) {
-            console.error('Failed to delete corrupted config file:', unlinkError)
-          }
+          renameSync(configPath, `${configPath}.${Date.now()}.bak`)
         }
         // 重新创建
         sessionStore = new Store({
