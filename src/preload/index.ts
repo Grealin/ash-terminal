@@ -41,6 +41,7 @@ import {
   OnTaskAnswer,
   OnTaskDone,
   OnTaskError,
+  OnTaskRetry,
   OnTaskStream,
   OnTaskSwitched,
   OnTaskThought,
@@ -362,6 +363,20 @@ const ai = {
     ipcRenderer.on('task-done', subscription)
     ipcRenderer.invoke('onTaskDone', sessionId)
     return () => ipcRenderer.removeListener('task-done', subscription)
+  },
+
+  onTaskRetry: (...args: Parameters<OnTaskRetry>): (() => void) => {
+    const [sessionId, callback] = args
+    const subscription = (
+      _event: Electron.IpcRendererEvent,
+      receivedSessionId: string,
+      data: Parameters<Parameters<OnTaskRetry>[1]>[0]
+    ): void => {
+      if (receivedSessionId === sessionId) callback(data)
+    }
+    ipcRenderer.on('task-retry', subscription)
+    ipcRenderer.invoke('onTaskRetry', sessionId).catch(console.error)
+    return () => ipcRenderer.removeListener('task-retry', subscription)
   },
 
   onTaskSwitched: (...args: Parameters<OnTaskSwitched>): (() => void) => {

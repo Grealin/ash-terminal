@@ -38,6 +38,7 @@ import {
   GetTaskList,
   OnTaskAnswer,
   OnTaskDone,
+  OnTaskRetry,
   OnTaskError,
   OnTaskStream,
   OnTaskSwitched,
@@ -159,6 +160,7 @@ interface AI {
   onTaskAnswer: OnTaskAnswer
   onTaskError: OnTaskError
   onTaskDone: OnTaskDone
+  onTaskRetry: OnTaskRetry
   onTaskSwitched: OnTaskSwitched
 
   // ==================== 辅助接口 ====================

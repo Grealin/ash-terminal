@@ -293,6 +293,14 @@ export function registerAiHandlers(): void {
     }
   })
 
+  ipcMain.handle('onTaskRetry', (event, sessionId: string) => {
+    const cleanup = taskManager.onTaskEvent(sessionId, AgentEvent.RETRY, (data) => {
+      event.sender.send('task-retry', sessionId, data)
+    })
+    trackSubscription('onTaskRetry', sessionId, event.sender, cleanup)
+    return { success: true }
+  })
+
   /**
    * 监听任务切换事件
    */

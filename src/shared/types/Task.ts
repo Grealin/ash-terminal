@@ -124,6 +124,18 @@ export type OnTaskError = (sessionId: string, callback: (data: AiTaskError) => v
  */
 export type OnTaskDone = OnTaskEvent
 
+/** 自动重试提示：retry 为即将进行的重试序号。 */
+export interface RateLimitRetryNotice {
+  retry: number
+  maxRetries: number
+  delayMs: number
+}
+
+export type OnTaskRetry = (
+  sessionId: string,
+  callback: (data: RateLimitRetryNotice) => void
+) => () => void
+
 /**
  * 监听任务切换事件
  */
