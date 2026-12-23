@@ -1,11 +1,11 @@
 import { Icon } from '@/components/Icon'
 import { useSSHConnection } from '@/hooks'
 import { SSHService } from '@/services'
-import { currentSessionIdAtom, monitorRefreshIntervalAtom } from '@/store'
+import { currentSessionIdAtom, monitorRefreshIntervalAtom, rightSideBarVisibleAtom } from '@/store'
 import { SystemMonitorData } from '@shared/models'
 import { useAtomValue } from 'jotai'
 import type { ComponentProps } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 
 type ViewMode = 'system' | 'process'
@@ -30,6 +30,8 @@ export const MonitorListMain: React.FC<ComponentProps<'div'>> = ({
 
 export const MonitorListContent: React.FC = () => {
   const currentSessionId = useAtomValue(currentSessionIdAtom)
+  const visible = useAtomValue(rightSideBarVisibleAtom)
+  const inFlight = useRef(false)
   const refreshInterval = useAtomValue(monitorRefreshIntervalAtom)
   const { isConnected, isDisconnected } = useSSHConnection()
   const [monitorData, setMonitorData] = useState<SystemMonitorData | null>(null)
@@ -102,6 +104,8 @@ export const MonitorListContent: React.FC = () => {
       return
     }
 
+    if (inFlight.current) return
+    inFlight.current = true
     setLoading(true)
     setError(null)
 
@@ -112,12 +116,14 @@ export const MonitorListContent: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Failed to load monitor data')
       setMonitorData(null)
     } finally {
+      inFlight.current = false
       setLoading(false)
     }
   }
 
   // 当会话变化或连接状态变化时重新加载数据
   useEffect(() => {
+    if (!visible) return
     if (currentSessionId && isConnected) {
       loadMonitorData()
       // 使用配置的刷新间隔
@@ -128,7 +134,7 @@ export const MonitorListContent: React.FC = () => {
       setError(null)
     }
     return undefined
-  }, [currentSessionId, isConnected, refreshInterval]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentSessionId, isConnected, refreshInterval, visible]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 当连接断开时重置状态
   useEffect(() => {

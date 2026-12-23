@@ -85,6 +85,7 @@ export const useBatchCommand = (): {
 
       // 执行当前命令
       await executeCommand(commands[startIndex])
+      if (statusRef.current !== 'running') return
       setCurrentIndex(startIndex + 1)
 
       // 如果还有下一条命令，设置定时器
@@ -112,11 +113,13 @@ export const useBatchCommand = (): {
     }
 
     if (status === 'idle') {
+      statusRef.current = 'running'
       setStatus('running')
       setCurrentIndex(0)
       executeBatchCommands(0)
     } else if (status === 'paused') {
       // 从当前位置继续
+      statusRef.current = 'running'
       setStatus('running')
       executeBatchCommands(currentIndex)
     }
@@ -147,6 +150,7 @@ export const useBatchCommand = (): {
   // 清理定时器
   useEffect(() => {
     return () => {
+      statusRef.current = 'idle'
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current)
       }

@@ -11,9 +11,9 @@ import {
   uploadTargetDirAtom
 } from '@/store'
 import { FileInfo } from '@shared/models'
-import { useAtom, useAtomValue } from 'jotai'
+import { getDefaultStore, useAtom, useAtomValue } from 'jotai'
 import type { ComponentProps } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 
 export const FileListMain: React.FC<ComponentProps<'div'>> = ({
@@ -51,12 +51,13 @@ export const FileListContent: React.FC = () => {
   const [editingRemotePath, setEditingRemotePath] = useState<string | null>(null)
   const [isSyncingBack, setIsSyncingBack] = useState(false)
   const toast = useToast()
-  const backupOnManualEdit = useAtomValue(backupOnManualEditAtom)
+  const backupOnManualEdit = useAtomValue(backupOnManualEditAtom, { store: getDefaultStore() })
   const { openModal: openUploadModal } = useModalUpload()
   const [, setUploadTargetDir] = useAtom(uploadTargetDirAtom)
   const [refreshToken] = useAtom(fileListRefreshTokenAtom)
   const [refreshPath] = useAtom(fileListRefreshPathAtom)
 
+  const request = useRef(0)
   // 加载文件列表
   const loadFiles = async (path: string = currentPath): Promise<void> => {
     if (!currentSessionId || !isConnected) {
@@ -64,6 +65,7 @@ export const FileListContent: React.FC = () => {
       return
     }
 
+    const version = ++request.current
     setLoading(true)
     setError(null)
 
@@ -86,16 +88,18 @@ export const FileListContent: React.FC = () => {
       const canonicalPath = realpathResult.stdout ? realpathResult.stdout.trim() : actualPath
 
       const fileList = await SSHService.getDirectoryFiles(currentSessionId, canonicalPath)
+      if (version !== request.current) return
       // 过滤以“.”开头的隐藏文件/目录
       const visibleList = fileList.filter((f) => !f.name.startsWith('.'))
       setFiles(visibleList)
       setCurrentPath(path)
       setRealPath(canonicalPath)
     } catch (err) {
+      if (version !== request.current) return
       setError(err instanceof Error ? err.message : 'Failed to load files')
       setFiles([])
     } finally {
-      setLoading(false)
+      if (version === request.current) setLoading(false)
     }
   }
 
