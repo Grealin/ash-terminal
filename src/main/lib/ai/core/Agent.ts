@@ -14,6 +14,7 @@ import { ToolContext } from '../tools/BaseTool'
 import { toolManager } from '../tools/ToolManager'
 import { classifyApiError, createUserStopError } from './AiErrorHandler'
 import { PromptProvider } from './Prompt'
+import { retryOnRateLimit } from './ApiRetry'
 
 /**
  * Agent 事件类型
@@ -32,7 +33,9 @@ export enum AgentEvent {
   /** 错误 */
   ERROR = 'error',
   /** 完成 */
-  DONE = 'done'
+  DONE = 'done',
+  /** API 限流后即将自动重试 */
+  RETRY = 'retry'
 }
 
 /**
@@ -229,6 +232,27 @@ export class Agent extends EventEmitter {
   }
 
   /**
+   * 统一封装 Chat Completions 请求，避免不同模式的 429 行为不一致。
+   * 流式请求只在建立连接阶段重试；连接建立后迭代器的错误会原样抛出，
+   * 从而避免已经显示的内容被重试请求重复输出。
+   */
+  private async createCompletion(request: ChatCompletionRequest): Promise<any> {
+    if (!this.openai) throw new Error('OpenAI 客户端未初始化')
+    return retryOnRateLimit(
+      () =>
+        this.openai!.chat.completions.create(request as any, {
+          signal: this.currentAbortController?.signal
+        }) as Promise<any>,
+      {
+        signal: this.currentAbortController?.signal,
+        onRetry: (retry, maxRetries, delayMs) => {
+          this.emit(AgentEvent.RETRY, { retry, maxRetries, delayMs })
+        }
+      }
+    )
+  }
+
+  /**
    * 处理 Agent 模式（可以使用工具）
    */
   private async handleAgentMode(model: string, streaming: boolean): Promise<void> {
@@ -304,9 +328,7 @@ export class Agent extends EventEmitter {
   private async handleNonStreamingResponse(request: ChatCompletionRequest): Promise<void> {
     if (!this.openai) throw new Error('OpenAI 客户端未初始化')
 
-    const response = (await this.openai.chat.completions.create(request as any, {
-      signal: this.currentAbortController?.signal
-    })) as ChatCompletionResponse
+    const response = await this.createCompletion(request)
 
     const choice = response.choices[0]
     if (choice && choice.message.content) {
@@ -331,9 +353,7 @@ export class Agent extends EventEmitter {
   private async handleStreamingResponse(request: ChatCompletionRequest): Promise<void> {
     if (!this.openai) throw new Error('OpenAI 客户端未初始化')
 
-    const stream = await this.openai.chat.completions.create(request as any, {
-      signal: this.currentAbortController?.signal
-    })
+    const stream = await this.createCompletion(request)
 
     let fullContent = ''
     const provider = getActiveProvider()
@@ -374,9 +394,7 @@ export class Agent extends EventEmitter {
   ): Promise<ChatCompletionResponse> {
     if (!this.openai) throw new Error('OpenAI 客户端未初始化')
 
-    return (await this.openai.chat.completions.create(request as any, {
-      signal: this.currentAbortController?.signal
-    })) as ChatCompletionResponse
+    return this.createCompletion(request)
   }
 
   /**
@@ -387,9 +405,7 @@ export class Agent extends EventEmitter {
   ): Promise<ChatCompletionResponse> {
     if (!this.openai) throw new Error('OpenAI 客户端未初始化')
 
-    const stream = await this.openai.chat.completions.create(request as any, {
-      signal: this.currentAbortController?.signal
-    })
+    const stream = await this.createCompletion(request)
 
     let fullContent = ''
     const toolCalls: any[] = []
@@ -841,9 +857,7 @@ export class Agent extends EventEmitter {
   ): Promise<ChatCompletionResponse> {
     if (!this.openai) throw new Error('OpenAI 客户端未初始化')
 
-    const stream = await this.openai.chat.completions.create(request as any, {
-      signal: this.currentAbortController?.signal
-    })
+    const stream = await this.createCompletion(request)
 
     let fullContent = ''
     let buffer = '' // 缓冲区，用于处理可能被分割的标签
