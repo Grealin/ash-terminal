@@ -60,11 +60,11 @@ export function trackSubscription(
  *
  * @param sessionId SSH 会话 ID
  */
-export function cleanupSubscriptions(sessionId: string): void {
+export function cleanupSubscriptions(sessionId: string, aiOnly = false): void {
   const keysToDelete: string[] = []
 
   for (const [key, cleanup] of cleanupRegistry) {
-    if (key.endsWith(`:${sessionId}`)) {
+    if (key.slice(key.indexOf(':') + 1) === sessionId && (!aiOnly || !key.startsWith('onShell'))) {
       try {
         cleanup()
       } catch (err) {

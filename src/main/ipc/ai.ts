@@ -75,8 +75,9 @@ export function registerAiHandlers(): void {
    * 获取当前激活的任务
    * - 返回当前任务详情（包含消息）
    */
-  ipcMain.handle('getCurrentTask', (_, sessionId: string) => {
+  ipcMain.handle('getCurrentTask', async (_, sessionId: string) => {
     try {
+      await taskManager.ensureAgent(sessionId)
       const task = taskManager.getCurrentTask(sessionId)
       return { success: true, task }
     } catch (error) {
@@ -149,7 +150,7 @@ export function registerAiHandlers(): void {
     try {
       taskManager.closeSession(sessionId)
       // 清理该会话的所有 IPC 订阅
-      cleanupSubscriptions(sessionId)
+      cleanupSubscriptions(sessionId, true)
       return { success: true }
     } catch (error) {
       console.error('Failed to close task session:', error)

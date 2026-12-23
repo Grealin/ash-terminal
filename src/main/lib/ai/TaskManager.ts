@@ -25,16 +25,6 @@ export class TaskManager {
 
     const agent = agentPool.getAgent(sessionId)
     if (agent) {
-      // 清除所有任务相关的事件监听器，防止监听器累积导致输出重复
-      agent.removeAllListeners(AgentEvent.STREAM)
-      agent.removeAllListeners(AgentEvent.THOUGHT)
-      agent.removeAllListeners(AgentEvent.TOOL_CALL)
-      agent.removeAllListeners(AgentEvent.TOOL_RESULT)
-      agent.removeAllListeners(AgentEvent.ANSWER)
-      agent.removeAllListeners(AgentEvent.ERROR)
-      agent.removeAllListeners(AgentEvent.DONE)
-      agent.removeAllListeners('task-switched')
-
       // 只清空内存中的对话历史，不删除数据库记录
       agent.clearConversationHistory()
     }
@@ -52,16 +42,6 @@ export class TaskManager {
     if (!agent) {
       throw new Error('Agent not found. Please create a task first.')
     }
-
-    // 切换任务前清除所有任务相关的事件监听器，防止监听器累积
-    agent.removeAllListeners(AgentEvent.STREAM)
-    agent.removeAllListeners(AgentEvent.THOUGHT)
-    agent.removeAllListeners(AgentEvent.TOOL_CALL)
-    agent.removeAllListeners(AgentEvent.TOOL_RESULT)
-    agent.removeAllListeners(AgentEvent.ANSWER)
-    agent.removeAllListeners(AgentEvent.ERROR)
-    agent.removeAllListeners(AgentEvent.DONE)
-    // 不清除 task-switched，因为切换操作本身需要触发这个事件
 
     agent.switchTask(taskId)
     const task = agent.getCurrentTask()
@@ -115,7 +95,14 @@ export class TaskManager {
    */
   deleteTask(sessionId: string, taskId: string): boolean {
     const taskStore = taskStoreManager.getStore(sessionId)
-    return taskStore.deleteTask(taskId)
+    const active = taskStore.getCurrentTaskId() === taskId
+    const deleted = taskStore.deleteTask(taskId)
+    if (active && deleted) {
+      const agent = agentPool.getAgent(sessionId)
+      agent?.stop()
+      agent?.clearConversationHistory()
+    }
+    return deleted
   }
 
   /**
@@ -161,15 +148,7 @@ export class TaskManager {
   clearAllTasks(sessionId: string): number {
     const agent = agentPool.getAgent(sessionId)
     if (agent) {
-      // 清除所有事件监听器，防止残留
-      agent.removeAllListeners(AgentEvent.STREAM)
-      agent.removeAllListeners(AgentEvent.THOUGHT)
-      agent.removeAllListeners(AgentEvent.TOOL_CALL)
-      agent.removeAllListeners(AgentEvent.TOOL_RESULT)
-      agent.removeAllListeners(AgentEvent.ANSWER)
-      agent.removeAllListeners(AgentEvent.ERROR)
-      agent.removeAllListeners(AgentEvent.DONE)
-      agent.removeAllListeners('task-switched')
+      agent.stop()
       // 清空 Agent 内存中的对话历史
       agent.clearConversationHistory()
     }
@@ -217,7 +196,7 @@ export class TaskManager {
    * 确保 Agent 存在（内部方法）
    * 注意：Agent 的 mode 字段仅作为默认值，实际模式由每次 ask 调用时指定
    */
-  private async ensureAgent(sessionId: string): Promise<void> {
+  async ensureAgent(sessionId: string): Promise<void> {
     const agent = agentPool.getAgent(sessionId)
 
     if (!agent) {
