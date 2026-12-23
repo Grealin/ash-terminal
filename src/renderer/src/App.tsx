@@ -30,9 +30,13 @@ import {
 } from '@/components'
 import { ToastHost } from '@/components/Toast'
 import { StatusBar } from '@/components/StatusBar'
+import { SessionPanels } from './components/SessionPanels'
+import { selectedTabAtom } from '@/store'
+import { useAtomValue } from 'jotai'
 import { useConfig } from '@/hooks'
 
 const App: React.FC = () => {
+  const tab = useAtomValue(selectedTabAtom)
   const { updateConfigField } = useConfig()
 
   return (
@@ -42,7 +46,9 @@ const App: React.FC = () => {
         <MainContent>
           <LeftSideBar>
             <AiInterfaceMain>
-              <AiAgentContent />
+              <SessionPanels>
+                <AiAgentContent />
+              </SessionPanels>
             </AiInterfaceMain>
           </LeftSideBar>
           <CentralBar>
@@ -50,7 +56,9 @@ const App: React.FC = () => {
               <TerminalListContent />
             </TerminalListMain>
             <CommandListMain>
-              <CommandListContent />
+              <SessionPanels>
+                <CommandListContent />
+              </SessionPanels>
             </CommandListMain>
           </CentralBar>
           <RightSideBar>
@@ -58,10 +66,12 @@ const App: React.FC = () => {
               <SessionListContent />
             </SessionListMain>
             <FileListMain>
-              <FileListContent />
+              <SessionPanels>
+                <FileListContent />
+              </SessionPanels>
             </FileListMain>
             <MonitorListMain>
-              <MonitorListContent />
+              <MonitorListContent key={tab?.generation} />
             </MonitorListMain>
           </RightSideBar>
         </MainContent>
@@ -74,7 +84,9 @@ const App: React.FC = () => {
         <AboutModal />
         <FileSettingsModal />
         <ShortcutModal />
-        <UploadModal />
+        <SessionPanels modal>
+          <UploadModal />
+        </SessionPanels>
         <ToastHost />
       </RootLayout>
     </ConfigContext.Provider>

@@ -7,7 +7,7 @@ import {
   ToastShowOptions,
   updateToastAtom
 } from '@/store'
-import { useSetAtom } from 'jotai'
+import { getDefaultStore, useSetAtom } from 'jotai'
 import { useCallback } from 'react'
 
 export interface UseToastApi {
@@ -33,11 +33,12 @@ function kindFactory(
 }
 
 export const useToast = (): UseToastApi => {
-  const add = useSetAtom(addToastAtom)
-  const dismissSet = useSetAtom(dismissToastAtom)
-  const clearSet = useSetAtom(clearToastAtom)
-  const updateSet = useSetAtom(updateToastAtom)
-  const setMax = useSetAtom(setToastMaxPerPositionAtom)
+  const options = { store: getDefaultStore() }
+  const add = useSetAtom(addToastAtom, options)
+  const dismissSet = useSetAtom(dismissToastAtom, options)
+  const clearSet = useSetAtom(clearToastAtom, options)
+  const updateSet = useSetAtom(updateToastAtom, options)
+  const setMax = useSetAtom(setToastMaxPerPositionAtom, options)
 
   const show = useCallback((opts: ToastShowOptions) => add(opts), [add])
   const simple = useCallback(

@@ -12,6 +12,8 @@ import {
 import { useModalMonitorSettings, useModalTerminalSettings } from '@/hooks/ModalOpen'
 import { AIService, ElectronService } from '@/services'
 import {
+  selectedTabAtom,
+  selectedTaskIdAtom,
   currentMessagesAtom,
   currentSessionIdAtom,
   currentTaskAtom,
@@ -37,12 +39,15 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
   const { openModal: openSessionModal } = useModalSession()
   const setEditingSession = useSetAtom(editingSessionAtom)
   const currentSessionId = useAtomValue(currentSessionIdAtom)
-  const setCurrentTask = useSetAtom(currentTaskAtom)
-  const setCurrentMessages = useSetAtom(currentMessagesAtom)
-  const setStreamingMessage = useSetAtom(streamingMessageAtom)
-  const setCurrentThought = useSetAtom(currentThoughtAtom)
-  const isProcessing = useAtomValue(isAiProcessingAtom)
-  const setIsProcessing = useSetAtom(isAiProcessingAtom)
+  const tab = useAtomValue(selectedTabAtom)
+  const options = { store: tab?.store }
+  const setSelectedTask = useSetAtom(selectedTaskIdAtom, options)
+  const setCurrentTask = useSetAtom(currentTaskAtom, options)
+  const setCurrentMessages = useSetAtom(currentMessagesAtom, options)
+  const setStreamingMessage = useSetAtom(streamingMessageAtom, options)
+  const setCurrentThought = useSetAtom(currentThoughtAtom, options)
+  const isProcessing = useAtomValue(isAiProcessingAtom, options)
+  const setIsProcessing = useSetAtom(isAiProcessingAtom, options)
 
   useEffect(() => {
     // 获取初始窗口状态
@@ -65,6 +70,8 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
 
   // 新建 Agent 任务
   const handleNewTask = async (): Promise<void> => {
+    if (!currentSessionId) return
+    setSelectedTask(null)
     // 如果当前任务正在执行，先停止它
     if (isProcessing && currentSessionId) {
       try {

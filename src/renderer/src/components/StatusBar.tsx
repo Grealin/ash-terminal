@@ -1,16 +1,20 @@
 import { useSSHConnection } from '@/hooks/SSHConnection'
-import { currentSessionIdAtom } from '@/store'
+import { selectedTabAtom } from '@/store'
 import { useAtomValue } from 'jotai'
 import type { ComponentProps } from 'react'
 import { twMerge } from 'tailwind-merge'
 
 export const StatusBar: React.FC<ComponentProps<'footer'>> = ({ className, ...props }) => {
   const { connectionStatus } = useSSHConnection()
-  const currentSessionId = useAtomValue(currentSessionIdAtom)
+  const tab = useAtomValue(selectedTabAtom)
 
   const isConnected = connectionStatus === 'connected'
   const statusColor = isConnected ? 'var(--color-success)' : 'var(--color-text-tertiary)'
-  const statusText = isConnected ? '已连接' : currentSessionId ? '连接中...' : '未连接'
+  const statusText = isConnected
+    ? '已连接'
+    : connectionStatus === 'connecting'
+      ? '连接中…'
+      : '未连接'
 
   return (
     <footer
@@ -29,6 +33,7 @@ export const StatusBar: React.FC<ComponentProps<'footer'>> = ({ className, ...pr
         />
         <span className="text-[11px] leading-none" style={{ color: 'var(--color-text-secondary)' }}>
           {statusText}
+          {tab && ` · ${tab.name}`}
         </span>
       </div>
       <span className="text-[11px] leading-none" style={{ color: 'var(--color-text-tertiary)' }}>
