@@ -11,7 +11,7 @@ import { SSH2Wrapper } from './SSH2Wrapper'
 type TopType = 'gnu' | 'busybox' | 'unknown'
 
 /** 缓存各 SSH 会话的 top 类型检测结果 */
-const topTypeCache = new Map<string, TopType>()
+const topTypeCache = new WeakMap<SSH2Wrapper, TopType>()
 
 /**
  * 检测目标系统的 top 命令类型
@@ -41,13 +41,13 @@ async function detectTopType(connection: SSH2Wrapper): Promise<TopType> {
 /**
  * 获取指定会话的 top 类型，结果会被缓存（每个会话仅检测一次）
  */
-async function getTopType(sessionId: string, connection: SSH2Wrapper): Promise<TopType> {
-  const cached = topTypeCache.get(sessionId)
+async function getTopType(connection: SSH2Wrapper): Promise<TopType> {
+  const cached = topTypeCache.get(connection)
   if (cached !== undefined) {
     return cached
   }
   const type: TopType = await detectTopType(connection)
-  topTypeCache.set(sessionId, type)
+  topTypeCache.set(connection, type)
   return type
 }
 
@@ -382,7 +382,7 @@ export async function getSystemMonitorData(sessionId: string): Promise<SystemMon
   }
 
   try {
-    const ttype: TopType = await getTopType(sessionId, connection)
+    const ttype: TopType = await getTopType(connection)
 
     // BusyBox 系统：使用兼容命令和专门解析器
     if (ttype === 'busybox') {
@@ -393,7 +393,8 @@ export async function getSystemMonitorData(sessionId: string): Promise<SystemMon
     // -b: batch mode
     // -n 1: 只迭代一次
     // -o %CPU: 按CPU使用率排序
-    const command: string = 'top -b -n 1 -o %CPU | head -n 20'
+    // procps 会按登录用户的语言翻译 Tasks、COMMAND 等字段，解析前固定格式。
+    const command: string = 'LC_ALL=C top -b -n 1 -o %CPU | head -n 20'
 
     const result = await connection.execCommand(command)
 
