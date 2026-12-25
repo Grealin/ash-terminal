@@ -4,6 +4,9 @@ out
 other
 .DS_Store
 .eslintcache
+.claude
+.superpowers
+build
 *.log*
 .env
 .env.local
