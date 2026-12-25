@@ -2,6 +2,8 @@
 @plugin "daisyui" {
   /* 禁用 DaisyUI 默认主题色，全部使用透明避免覆盖 */
   themes: false;
+  /* 原生 scrollbar-color 会使 Chromium 忽略自定义滚动条。 */
+  exclude: scrollbar;
   root: ':root';
   logs: false;
 }
@@ -155,23 +157,39 @@
     -webkit-app-region: no-drag;
   }
 
-  /* 滚动条 */
+  /* Electron 使用同一套横纵滚动条样式，避免原生 thin 样式恢复两端箭头。 */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
 
-  ::-webkit-scrollbar-track {
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  ::-webkit-scrollbar,
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-track-piece,
+  ::-webkit-scrollbar-corner {
     background: transparent;
+    border: none;
+    box-shadow: none;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--color-border-primary);
+    background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
+    border: none;
     border-radius: var(--radius-full);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--color-text-tertiary);
+    background: color-mix(in srgb, var(--color-text-secondary) 75%, transparent);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background: var(--color-text-secondary);
   }
 }
 
