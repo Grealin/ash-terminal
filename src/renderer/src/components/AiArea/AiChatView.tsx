@@ -24,9 +24,10 @@ import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { AiComposer, type RunMode } from './AiComposer'
 import { AiEmpty } from './AiControls'
+import { pickCommonQuestions } from './commonQuestions'
 
 function QuestionSuggestions({ onPick }: { onPick: (text: string) => void }): React.JSX.Element {
-  const questions = ['如何查看磁盘空间？', '帮我读懂一段日志', '如何查看内存占用？']
+  const [questions] = useState(pickCommonQuestions)
   return (
     <AiEmpty icon="message-square" title="想了解这台主机的什么？">
       <p>选择一个问题，编辑后再发送。</p>
