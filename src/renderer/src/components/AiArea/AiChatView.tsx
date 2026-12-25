@@ -4,7 +4,7 @@ import { ToolCallCard } from './ToolCallCard'
 import { ToolCallGroup } from './ToolCallGroup'
 import MarkdownRenderer from './MarkdownRenderer'
 import { AIService, AiConfigService, ToolApprovalService } from '@/services'
-import { useToast } from '@/hooks'
+import { AiNotice, type ChatNotice } from './AiNotice'
 import { activeProviderIdAtom } from '@/store/AiConfigAtom'
 import { currentSessionIdAtom } from '@/store/SessionStore'
 import {
@@ -22,9 +22,34 @@ import { AiErrorSeverity, AiTaskError } from '@shared/models/AiError'
 import { Message } from '@shared/models/Task'
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
-import { twMerge } from 'tailwind-merge'
+import { AiComposer, type RunMode } from './AiComposer'
+import { AiEmpty } from './AiControls'
 
-type RunMode = 'ask' | 'agent'
+function QuestionSuggestions({ onPick }: { onPick: (text: string) => void }): React.JSX.Element {
+  const questions = ['如何查看磁盘空间？', '帮我读懂一段日志', '如何查看内存占用？']
+  return (
+    <AiEmpty icon="message-square" title="想了解这台主机的什么？">
+      <p>选择一个问题，编辑后再发送。</p>
+      {questions.map((text) => (
+        <button key={text} className="ai-button w-full" onClick={() => onPick(text)}>
+          {text}
+        </button>
+      ))}
+    </AiEmpty>
+  )
+}
+
+// 历史中的工具结果是序列化 JSON；保留非结构化的旧消息。
+function parseToolResult(content: string | null): unknown {
+  if (!content) return undefined
+  try {
+    const result = JSON.parse(content)
+    if (typeof result?.success === 'boolean') return result
+  } catch {
+    // 旧记录可能是纯文本。
+  }
+  return content
+}
 
 interface ToolExecutionRecord {
   id: string
@@ -56,12 +81,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     store: getDefaultStore()
   })
   const [toolExecutions, setToolExecutions] = useState<ToolExecutionRecord[]>([])
-  const [providerDropdownOpen, setProviderDropdownOpen] = useState(false)
-  const providerDropdownRef = useRef<HTMLDivElement>(null)
-  const [apiConfigError, setApiConfigError] = useState<string>('')
-  const [aiErrors, setAiErrors] = useState<
-    Array<{ id: string; error: AiTaskError; timestamp: number }>
-  >([])
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [notice, setNotice] = useState<ChatNotice | null>(null)
   const [retryNotice, setRetryNotice] = useState<{
     retry: number
     maxRetries: number
@@ -69,11 +90,11 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   } | null>(null)
   const [retrySeconds, setRetrySeconds] = useState(0)
 
-  // 合并外部和内部的错误状态
-  const displayError = externalApiConfigError || apiConfigError
-  const handleClearError = (): void => {
-    setApiConfigError('')
-    setAiErrors([])
+  const displayNotice: ChatNotice | null =
+    notice ??
+    (externalApiConfigError ? { title: '会话初始化失败', message: externalApiConfigError } : null)
+  const clearNotice = (): void => {
+    setNotice(null)
     onClearError?.()
   }
 
@@ -85,22 +106,28 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const [streamingMessage, setStreamingMessage] = useAtom(streamingMessageAtom)
   const [currentThought, setCurrentThought] = useAtom(currentThoughtAtom)
   const [pendingApproval, setPendingApproval] = useAtom(pendingToolApprovalAtom)
-  const toast = useToast()
 
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const timeline = useRef<HTMLDivElement>(null)
+  const [following, setFollowing] = useState(true)
   const eventCleanupRef = useRef<Array<() => void>>([])
   const listenersSetupRef = useRef(false)
   const taskIdRef = useRef<string | null>(null) // 跟踪上一个任务 ID
   const currentRoundIdRef = useRef(0) // 追踪当前 Agent 推理轮次，每次 handleSend 递增
 
-  // 自动滚动到底部
-  const scrollToBottom = (): void => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }
-
+  // 阅读历史时不让流式更新抢走滚动位置。
   useEffect(() => {
-    scrollToBottom()
-  }, [messages, streamingMessage, currentThought, toolExecutions])
+    const list = timeline.current
+    if (list && following && isVisible) list.scrollTop = list.scrollHeight
+  }, [
+    messages,
+    streamingMessage,
+    currentThought,
+    toolExecutions,
+    following,
+    isVisible,
+    notice,
+    externalApiConfigError
+  ])
 
   useEffect(() => {
     if (!retryNotice) return
@@ -112,52 +139,30 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     return () => clearInterval(timer)
   }, [retryNotice])
 
-  // 加载供应商列表
   useEffect(() => {
-    const loadProviders = async (): Promise<void> => {
+    if (!isVisible) return
+    let cancelled = false
+    const refresh = async (): Promise<void> => {
       try {
-        const providerList = await AiConfigService.getProviders()
-        setProviders(providerList)
-
-        // activeProviderId 已在 useInitializeConfig 中初始化，这里只需确保有默认值
-        const activeProvider = await AiConfigService.getActiveProvider()
-        if (activeProvider) {
-          setSelectedProviderId(activeProvider.id)
-        } else if (providerList.length > 0) {
-          // 如果配置文件中没有激活的供应商，设置第一个为默认
-          setSelectedProviderId(providerList[0].id)
-          await AiConfigService.setActiveProvider(providerList[0].id)
-        }
-      } catch (error) {
-        console.error('Failed to load providers:', error)
+        const [list, active] = await Promise.all([
+          AiConfigService.getProviders(),
+          AiConfigService.getActiveProvider()
+        ])
+        if (cancelled) return
+        setProviders(list)
+        const id = active?.id ?? list[0]?.id ?? ''
+        if (!active && id) await AiConfigService.setActiveProvider(id)
+        if (!cancelled) setSelectedProviderId(id)
+      } catch {
+        if (!cancelled)
+          setNotice({ title: '无法加载供应商', message: '请检查 AI 设置后重试。', settings: true })
       }
     }
-
-    loadProviders()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // 当组件可见时，重新加载供应商列表
-  useEffect(() => {
-    if (isVisible) {
-      const loadProviders = async (): Promise<void> => {
-        try {
-          const providerList = await AiConfigService.getProviders()
-          setProviders(providerList)
-
-          const activeProvider = await AiConfigService.getActiveProvider()
-          if (activeProvider) {
-            setSelectedProviderId(activeProvider.id)
-          }
-        } catch (error) {
-          console.error('Failed to refresh providers:', error)
-        }
-      }
-
-      loadProviders()
+    void refresh()
+    return () => {
+      cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible])
+  }, [isVisible, setSelectedProviderId])
 
   // 监听 currentTask 变化，加载对应的消息列表
   useEffect(() => {
@@ -165,6 +170,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       return
     }
 
+    setFollowing(true)
     const newTaskId = currentTask?.id || null
     setSelectedTaskId(newTaskId?.startsWith('temp-') ? null : newTaskId)
     const oldTaskId = taskIdRef.current
@@ -178,6 +184,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     // 临时任务升级为真实任务时，保持监听器继续工作
     if (!isTempTaskUpgrade) {
       cleanupEventListeners()
+      if (oldTaskId) clearNotice()
       setPendingApproval(null)
       setStreamingMessage('')
       setCurrentThought('')
@@ -220,18 +227,6 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     }
   }, [])
 
-  // 点击外部关闭下拉
-  useEffect(() => {
-    if (!providerDropdownOpen) return
-    const handler = (e: MouseEvent): void => {
-      if (providerDropdownRef.current && !providerDropdownRef.current.contains(e.target as Node)) {
-        setProviderDropdownOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [providerDropdownOpen])
-
   // 监听工具审批请求
   useEffect(() => {
     if (!currentSessionId) return
@@ -255,13 +250,15 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       await AiConfigService.setActiveProvider(providerId)
       setSelectedProviderId(providerId)
     } catch (error) {
-      console.error('Failed to set active provider:', error)
+      setNotice({ title: '切换供应商失败', message: String(error), settings: true })
     }
   }
 
   const handleSend = async (): Promise<void> => {
     if (!message.trim() || !currentSessionId || isProcessing) return
 
+    clearNotice()
+    setFollowing(true)
     currentRoundIdRef.current += 1
 
     const userMessage = message.trim()
@@ -342,6 +339,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       const toolResultCleanup = AIService.onTaskToolResult(currentSessionId, (data) => {
         setRetryNotice(null)
+        // Agent 按顺序执行工具；超时结果先于下一次模型回复到达。
+        setPendingApproval((prev) => (prev?.toolName === data.name ? null : prev))
         setToolExecutions((prev) => {
           // 查找最近的匹配工具调用记录
           const lastCallIndex = [...prev]
@@ -391,33 +390,21 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       const taskErrorCleanup = AIService.onTaskError(currentSessionId, (error: AiTaskError) => {
         setRetryNotice(null)
-        console.error('Task error:', error)
         setIsProcessing(false)
-
-        // 1. Toast 通知
-        toast.error(error.title || error.message || '发生未知错误', {
-          position: 'top-center',
-          duration:
-            error.severity === AiErrorSeverity.CONFIGURATION
-              ? 0
-              : error.severity === AiErrorSeverity.CANCELLED
-                ? 2000
-                : 5000
-        })
-
-        // 2. 错误气泡加入聊天（去重：同类型错误替换而非追加）
-        setAiErrors((prev) => {
-          const filtered = prev.filter((e) => e.error.type !== error.type)
-          return [
-            ...filtered,
-            { id: `err-${Date.now()}-${Math.random()}`, error, timestamp: Date.now() }
-          ]
-        })
-
-        // 3. 配置类错误同时设置横幅
-        if (error.severity === AiErrorSeverity.CONFIGURATION) {
-          setApiConfigError(`${error.title}: ${error.message}\n\n${error.suggestion}`)
+        setPendingApproval(null)
+        const cancelled = error.severity === AiErrorSeverity.CANCELLED
+        if (cancelled) {
+          setStreamingMessage('')
+          setCurrentThought('')
         }
+        setNotice({
+          title: cancelled ? '已停止回答' : error.title || '回答失败',
+          tone: cancelled ? 'info' : 'error',
+          message: cancelled ? undefined : error.message,
+          suggestion: cancelled ? undefined : error.suggestion,
+          settings:
+            error.suggestNavigateToSettings || error.severity === AiErrorSeverity.CONFIGURATION
+        })
       })
 
       eventCleanupRef.current = [
@@ -438,50 +425,45 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     } catch (error) {
       console.error('Failed to send message:', error)
       const errorMessage = error instanceof Error ? error.message : String(error)
-      toast.error(`发送消息失败：${errorMessage}`)
-      setApiConfigError(`发送消息失败：${errorMessage}。如若配置无误请创建新的任务重试。`)
+      setNotice({
+        title: '发送失败',
+        message: errorMessage,
+        suggestion: '请检查配置后重试。',
+        settings: true
+      })
       setIsProcessing(false)
     }
   }
 
   const handleStop = async (): Promise<void> => {
     if (!currentSessionId) return
+    const round = currentRoundIdRef.current
     try {
       await AIService.stopTask(currentSessionId)
+      if (currentRoundIdRef.current !== round) return
       setRetryNotice(null)
       setPendingApproval(null)
       setIsProcessing(false)
       setStreamingMessage('')
       setCurrentThought('')
     } catch (error) {
-      console.error('Failed to stop task:', error)
+      setNotice({ title: '停止失败', message: String(error) })
     }
   }
 
-  const handleApprove = async (): Promise<void> => {
+  const respondToApproval = async (approved: boolean): Promise<void> => {
     if (!pendingApproval) return
+    const { requestId } = pendingApproval
     try {
-      await ToolApprovalService.approveToolExecution(pendingApproval.requestId)
-      setPendingApproval(null)
+      if (approved) await ToolApprovalService.approveToolExecution(requestId)
+      else await ToolApprovalService.rejectToolExecution(requestId)
+      setPendingApproval((prev) => (prev?.requestId === requestId ? null : prev))
     } catch (error) {
-      console.error('Failed to approve tool:', error)
-    }
-  }
-
-  const handleReject = async (): Promise<void> => {
-    if (!pendingApproval) return
-    try {
-      await ToolApprovalService.rejectToolExecution(pendingApproval.requestId)
-      setPendingApproval(null)
-    } catch (error) {
-      console.error('Failed to reject tool:', error)
-    }
-  }
-
-  const handleKeyPress = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
+      setNotice({
+        title: '提交审批失败',
+        message: String(error),
+        suggestion: '请重试，或停止本次回答。'
+      })
     }
   }
 
@@ -597,7 +579,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               <ToolCallCard
                 toolName="unknown"
                 params={{}}
-                result={observationContent}
+                result={parseToolResult(observationContent)}
                 status="completed"
               />
             )}
@@ -607,8 +589,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
       // 普通用户消息
       return (
-        <div key={msg.id} className="flex justify-end mb-4 animate-[fadeIn_200ms_ease-out]">
-          <div className="max-w-[85%] bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] p-3 min-w-0">
+        <div key={msg.id} className="flex justify-end mb-4">
+          <div className="ai-question">
             <p className="can-select text-[13px] text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">
               {cleanMessageContent(msg.content)}
             </p>
@@ -644,8 +626,11 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         <div key={msg.id}>
           {/* 文本内容气泡（仅当有实际文本内容时显示） */}
           {hasContent && (
-            <div className="mb-4 animate-[fadeIn_200ms_ease-out]">
-              <div className="w-full bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] p-3 text-[13px] text-[var(--color-text-primary)]">
+            <div className="mb-4">
+              <div className="ai-answer">
+                <div className="ai-author">
+                  <Icon name="message-square" size="sm" /> AI 助手
+                </div>
                 <MarkdownRenderer content={cleanedContent} />
               </div>
             </div>
@@ -699,7 +684,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         toolExecution?.params && Object.keys(toolExecution.params).length > 0
           ? toolExecution.params
           : assistantParams
-      const displayResult = toolExecution?.result
+      const displayResult = toolExecution?.result ?? parseToolResult(msg.content)
 
       return (
         <div key={msg.id}>
@@ -718,313 +703,154 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-bg-primary)]">
-      {/* API 配置错误提示卡片 */}
-      {displayError && (
-        <div className="mx-4 mt-4 mb-2">
-          <div className="alert alert-error bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3">
-            <div className="flex items-start space-x-2">
-              <Icon
-                name="x-circle"
-                size="md"
-                className="text-red-600 dark:text-red-400 flex-shrink-0"
-              />
-              <div className="flex-1">
-                <p className="can-select text-sm font-medium text-red-800 dark:text-red-200">
-                  {displayError}
-                </p>
-              </div>
-              <button
-                onClick={handleClearError}
-                className="text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
-              >
-                <Icon name="x" size="sm" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 对话记录显示区域 */}
-      <div className="flex-1 overflow-y-auto p-4">
-        {messages.length === 0 && !streamingMessage && !currentThought ? (
-          <div className="flex items-center justify-center h-full text-gray-500 dark:text-[var(--color-text-tertiary)] text-sm">
-            {currentSessionId ? '请输入您的任务开始对话' : '请先连接 SSH 会话'}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {messages.sort((a, b) => a.index - b.index).map((msg) => renderMessage(msg))}
+      <div className="relative min-h-0 flex-1">
+        <div
+          className="h-full overflow-y-auto p-4 [overflow-wrap:anywhere]"
+          ref={timeline}
+          onScroll={(e) => {
+            const list = e.currentTarget
+            setFollowing(list.scrollHeight - list.clientHeight - list.scrollTop < 36)
+          }}
+        >
+          {!messages.length &&
+          !streamingMessage &&
+          !currentThought &&
+          !isProcessing &&
+          !displayNotice ? (
+            isVisible !== false && (
+              <QuestionSuggestions
+                key={currentTask?.id}
+                onPick={(text) => {
+                  setMessage(text)
+                  input.current?.focus()
+                }}
+              />
+            )
+          ) : (
+            <div className="space-y-2">
+              {[...messages].sort((a, b) => a.index - b.index).map((msg) => renderMessage(msg))}
 
-            {/* 未绑定的工具执行记录（按轮次分组显示） */}
-            {Array.from(groupExecutionsByRound(getUnboundToolExecutions()).entries()).map(
-              ([roundId, execs]) => (
-                <ToolCallGroup key={roundId} executions={execs} roundId={roundId} />
-              )
-            )}
+              {/* 未绑定的工具执行记录（按轮次分组显示） */}
+              {Array.from(groupExecutionsByRound(getUnboundToolExecutions()).entries()).map(
+                ([roundId, execs]) => (
+                  <ToolCallGroup key={roundId} executions={execs} roundId={roundId} />
+                )
+              )}
 
-            {/* 工具调用组与 AI 文本回答之间的视觉分隔 */}
-            {getUnboundToolExecutions().length > 0 && streamingMessage && (
-              <div className="flex items-center gap-3 my-3 animate-[fadeIn_200ms_ease-out]">
-                <div className="flex-1 h-px bg-[var(--color-border-primary)]" />
-                <span className="text-[13px] text-[var(--color-text-tertiary)] font-medium whitespace-nowrap">
-                  Response
-                </span>
-                <div className="flex-1 h-px bg-[var(--color-border-primary)]" />
-              </div>
-            )}
+              {/* 工具调用组与 AI 文本回答之间的视觉分隔 */}
+              {getUnboundToolExecutions().length > 0 && streamingMessage && (
+                <div className="flex items-center gap-3 my-3 animate-[fadeIn_200ms_ease-out]">
+                  <div className="flex-1 h-px bg-[var(--color-border-primary)]" />
+                  <span className="text-[13px] text-[var(--color-text-tertiary)] font-medium whitespace-nowrap">
+                    回答
+                  </span>
+                  <div className="flex-1 h-px bg-[var(--color-border-primary)]" />
+                </div>
+              )}
 
-            {/* AI 错误气泡 */}
-            {aiErrors.map((aiError) => (
-              <div
-                key={aiError.id}
-                className="flex justify-start mb-4 animate-in fade-in duration-300"
-              >
-                <div className="max-w-[90%] bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800/50 rounded-2xl px-4 py-3 shadow-sm">
-                  <div className="flex items-start gap-2">
-                    <Icon
-                      name="x-circle"
-                      size="md"
-                      className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-red-800 dark:text-red-200 mb-1">
-                        {aiError.error.title}
-                      </p>
-                      <p className="text-xs text-red-700 dark:text-red-300 mb-2 leading-relaxed">
-                        {aiError.error.message}
-                      </p>
-                      {aiError.error.suggestion && (
-                        <p className="text-xs text-gray-600 dark:text-[var(--color-text-tertiary)] mb-2 leading-relaxed">
-                          {aiError.error.suggestion}
-                        </p>
-                      )}
-                      <div className="flex items-center gap-2 mt-2">
-                        {aiError.error.suggestNavigateToSettings && onNavigateToSettings && (
-                          <button
-                            onClick={onNavigateToSettings}
-                            className="px-3 py-1 text-xs rounded-md bg-red-500 hover:bg-red-600 text-white transition-colors font-medium"
-                          >
-                            前往设置
-                          </button>
-                        )}
-                        <button
-                          onClick={() =>
-                            setAiErrors((prev) => prev.filter((e) => e.id !== aiError.id))
-                          }
-                          className="px-3 py-1 text-xs rounded-md bg-gray-200 dark:bg-[var(--color-bg-tertiary)] hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-[var(--color-text-secondary)] transition-colors"
-                        >
-                          关闭
-                        </button>
+              {/* 思考过程 */}
+              {currentThought && (
+                <div className="mb-4 animate-[fadeIn_200ms_ease-out]">
+                  <details className="text-[13px] text-[var(--color-text-tertiary)]">
+                    <summary className="cursor-pointer hover:text-[var(--color-text-secondary)] transition-colors select-none">
+                      思考过程
+                    </summary>
+                    <p className="can-select mt-1 whitespace-pre-wrap leading-relaxed">
+                      {currentThought}
+                    </p>
+                  </details>
+                </div>
+              )}
+
+              {/* 加载动画 */}
+              {isProcessing &&
+                !streamingMessage &&
+                !currentThought &&
+                !pendingApproval &&
+                !retryNotice && (
+                  <div className="flex justify-start mb-4 animate-[fadeIn_200ms_ease-out]">
+                    <div className="w-full bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] p-3">
+                      <div role="status" className="ai-author">
+                        <Icon name="loader-2" size="sm" className="motion-safe:animate-spin" />
+                        正在思考…
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            ))}
+                )}
 
-            {/* 思考过程 */}
-            {currentThought && (
-              <div className="mb-4 animate-[fadeIn_200ms_ease-out]">
-                <details className="text-[13px] text-[var(--color-text-tertiary)]">
-                  <summary className="cursor-pointer hover:text-[var(--color-text-secondary)] transition-colors select-none">
-                    思考过程
-                  </summary>
-                  <p className="can-select mt-1 whitespace-pre-wrap leading-relaxed">
-                    {currentThought}
-                  </p>
-                </details>
-              </div>
-            )}
-
-            {/* 加载动画 */}
-            {isProcessing && !streamingMessage && !currentThought && (
-              <div className="flex justify-start mb-4 animate-[fadeIn_200ms_ease-out]">
-                <div className="w-full bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] p-3">
-                  <div className="flex items-center gap-2">
-                    <div className="flex gap-1">
-                      <span
-                        className="w-2 h-2 bg-[var(--ash-accent)] rounded-full animate-bounce"
-                        style={{ animationDelay: '0ms' }}
-                      ></span>
-                      <span
-                        className="w-2 h-2 bg-[var(--ash-accent)] rounded-full animate-bounce"
-                        style={{ animationDelay: '150ms' }}
-                      ></span>
-                      <span
-                        className="w-2 h-2 bg-[var(--ash-accent)] rounded-full animate-bounce"
-                        style={{ animationDelay: '300ms' }}
-                      ></span>
+              {/* 流式输出 */}
+              {streamingMessage && (
+                <div className="mb-4">
+                  <div className="ai-answer">
+                    <div className="ai-author">
+                      <Icon name="message-square" size="sm" /> AI 助手
                     </div>
-                    <span className="text-[13px] text-[var(--color-text-tertiary)]">
-                      正在思考...
-                    </span>
+                    <MarkdownRenderer content={streamingMessage} isStreaming={true} />
+                    <span className="inline-block w-1 h-4 ml-1 bg-[var(--ash-accent)] animate-pulse"></span>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+              {displayNotice && (
+                <AiNotice
+                  notice={displayNotice}
+                  onDismiss={clearNotice}
+                  onSettings={onNavigateToSettings}
+                />
+              )}
+            </div>
+          )}
+        </div>
 
-            {/* 流式输出 */}
-            {streamingMessage && (
-              <div className="mb-4 animate-[fadeIn_200ms_ease-out]">
-                <div className="w-full bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] p-3 text-[13px] text-[var(--color-text-primary)]">
-                  <MarkdownRenderer content={streamingMessage} isStreaming={true} />
-                  <span className="inline-block w-1 h-4 ml-1 bg-[var(--ash-accent)] animate-pulse"></span>
-                </div>
-              </div>
-            )}
-
-            <div ref={messagesEndRef} />
-          </div>
+        {!following && (
+          <button
+            className="ai-button absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md"
+            onClick={() => setFollowing(true)}
+          >
+            <Icon name="chevron-down" size="sm" />
+            最新消息
+          </button>
         )}
       </div>
-
       {/* 工具审批卡片 */}
       {pendingApproval && (
         <ToolApprovalCard
           toolName={pendingApproval.toolName}
           params={pendingApproval.params}
           reason={pendingApproval.reason}
-          onApprove={handleApprove}
-          onReject={handleReject}
+          key={pendingApproval.requestId}
+          onApprove={() => void respondToApproval(true)}
+          onReject={() => void respondToApproval(false)}
         />
       )}
 
       {/* 输入框区域 */}
-      <div className="border-t border-gray-200 dark:border-[var(--color-border-primary)] p-3">
+      <div className="shrink-0 bg-[var(--color-bg-secondary)] p-3 border-t border-[var(--color-border-primary)]">
         {retryNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-2 flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-xs text-[var(--color-text-primary)]"
-          >
-            <Icon
-              name="loader-2"
-              size="sm"
-              className="motion-safe:animate-spin text-[var(--color-warning)]"
+          <div className="mb-2">
+            <AiNotice
+              notice={{
+                tone: 'retry',
+                title: `请求频率受限 · 重试 ${retryNotice.retry}/${retryNotice.maxRetries}`,
+                message: retrySeconds > 0 ? `${retrySeconds} 秒后自动重试` : '正在重新请求…'
+              }}
             />
-            <span>
-              {retrySeconds > 0
-                ? `API 请求频率受限，${retrySeconds} 秒后自动重试`
-                : 'API 限流等待结束，正在重新请求'}
-              （第 {retryNotice.retry}/{retryNotice.maxRetries} 次）
-            </span>
           </div>
         )}
-        {/* 输入框 */}
-        <div className="relative">
-          <textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={handleKeyPress}
-            placeholder={currentSessionId ? '在此处输入您的任务...' : '请先连接 SSH 会话'}
-            disabled={!currentSessionId || isProcessing}
-            spellCheck={false}
-            className="w-full min-h-[80px] max-h-[200px] px-3 py-2 text-[13px] border border-[var(--color-border-primary)] rounded-[var(--radius-md)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:border-[var(--ash-accent)] focus:ring-1 focus:ring-[var(--ash-accent)] resize-none disabled:opacity-50 disabled:cursor-not-allowed"
-          />
-        </div>
-
-        {/* 底部控制栏 */}
-        <div className="flex items-center justify-between mt-2">
-          {/* 左侧选择器 */}
-          <div className="flex items-center space-x-3">
-            {/* 运行模式选择 */}
-            <div className="flex items-center space-x-1">
-              <button
-                onClick={() => setRunMode('agent')}
-                disabled={!currentSessionId || isProcessing}
-                className={twMerge(
-                  'px-3 py-0.5 text-[11px] rounded-[var(--radius-full)] transition-colors',
-                  runMode === 'agent'
-                    ? 'bg-[var(--ash-accent)] text-white'
-                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-secondary)]'
-                )}
-              >
-                Agent
-              </button>
-              <button
-                onClick={() => setRunMode('ask')}
-                disabled={!currentSessionId || isProcessing}
-                className={twMerge(
-                  'px-3 py-0.5 text-[11px] rounded-[var(--radius-full)] transition-colors',
-                  runMode === 'ask'
-                    ? 'bg-[var(--ash-accent)] text-white'
-                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-secondary)]'
-                )}
-              >
-                Ask
-              </button>
-            </div>
-          </div>
-
-          {/* 右侧控制区 */}
-          <div className="flex items-center space-x-3">
-            {/* 供应商选择 */}
-            <div className="flex items-center space-x-2">
-              <div className="relative" ref={providerDropdownRef}>
-                <button
-                  type="button"
-                  disabled={providers.length === 0 || isProcessing}
-                  onClick={() => setProviderDropdownOpen(!providerDropdownOpen)}
-                  className="flex items-center h-7 w-24 pl-2 pr-5 text-[11px] border border-[var(--color-border-primary)] rounded-[var(--radius-md)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--ash-accent)] disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span className="truncate">
-                    {providers.find((p) => p.id === selectedProviderId)?.configName || '暂无配置'}
-                  </span>
-                  <Icon
-                    name="chevron-up"
-                    size="xs"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--color-text-tertiary)]"
-                  />
-                </button>
-                {providerDropdownOpen && (
-                  <ul className="absolute bottom-full mb-1 left-0 w-24 max-h-40 overflow-y-auto bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-md)] shadow-[var(--shadow-md)] z-50">
-                    {providers.map((provider) => (
-                      <li key={provider.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            changeSelectedProviderId(provider.id)
-                            setProviderDropdownOpen(false)
-                          }}
-                          className={[
-                            'w-full text-left px-2 py-1 text-[11px] transition-colors',
-                            provider.id === selectedProviderId
-                              ? 'bg-[var(--ash-accent-subtle)] text-[var(--ash-accent)]'
-                              : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]'
-                          ].join(' ')}
-                        >
-                          {provider.configName}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-
-            {/* 发送/停止按钮 */}
-            {isProcessing ? (
-              <button
-                onClick={handleStop}
-                className="px-4 py-1.5 text-xs rounded-lg transition-colors font-medium bg-red-500 hover:bg-red-600 text-white"
-              >
-                停止
-              </button>
-            ) : (
-              <button
-                onClick={handleSend}
-                disabled={!message.trim() || providers.length === 0 || !currentSessionId}
-                className={twMerge(
-                  'px-4 py-1.5 text-xs rounded-[var(--radius-md)] transition-colors font-medium',
-                  message.trim() && providers.length > 0 && currentSessionId
-                    ? 'bg-[var(--ash-accent)] hover:bg-[var(--ash-accent)]-hover text-white'
-                    : 'opacity-50 bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)] cursor-not-allowed'
-                )}
-              >
-                发送
-              </button>
-            )}
-          </div>
-        </div>
+        <AiComposer
+          input={input}
+          value={message}
+          onChange={setMessage}
+          mode={runMode}
+          onMode={setRunMode}
+          providers={providers}
+          selected={selectedProviderId}
+          onProvider={changeSelectedProviderId}
+          busy={isProcessing}
+          onSend={handleSend}
+          onStop={handleStop}
+          onSettings={onNavigateToSettings}
+        />
       </div>
     </div>
   )

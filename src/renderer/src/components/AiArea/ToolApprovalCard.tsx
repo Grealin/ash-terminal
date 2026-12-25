@@ -71,7 +71,7 @@ export const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
   }, [paramsJson])
 
   return (
-    <div className="border-t border-[var(--color-border-primary)] bg-[var(--color-bg-primary)] p-3 animate-[fadeIn_200ms_ease-out]">
+    <div className="max-h-[36vh] shrink-0 overflow-y-auto border-t border-[var(--color-border-primary)] bg-[var(--color-bg-primary)] p-3 [overflow-wrap:anywhere]">
       <div className="w-full bg-[var(--color-bg-tertiary)] rounded-[var(--radius-sm)] border-l-[2px] border-l-[var(--color-warning,#f59e0b)] overflow-hidden">
         {/* 头部 — 始终可见 */}
         <div
@@ -109,7 +109,7 @@ export const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
               e.stopPropagation()
               setExpanded(!expanded)
             }}
-            className="flex-shrink-0 p-0.5 rounded hover:bg-[var(--color-bg-primary)] transition-colors"
+            className="flex-shrink-0 p-0.5 rounded transition-colors"
             title={expanded ? '收起工具参数' : '展开工具参数'}
             aria-label={expanded ? '收起工具参数' : '展开工具参数'}
           >
@@ -147,7 +147,7 @@ export const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
                   e.stopPropagation()
                   handleCopy()
                 }}
-                className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors px-1 py-0.5 rounded hover:bg-[var(--color-bg-primary)]"
+                className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] transition-colors px-1 py-0.5 rounded"
                 title="复制参数"
               >
                 <Icon
@@ -168,7 +168,7 @@ export const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
           <button
             type="button"
             onClick={onApprove}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-[13px] font-medium rounded-[var(--radius-sm)] bg-[var(--color-success)] hover:brightness-110 text-white transition-all active:scale-[0.98]"
+            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-[13px] font-medium rounded-[var(--radius-sm)] bg-[var(--color-success)] text-white transition-all"
           >
             <Icon name="check" size="sm" className="w-3.5 h-3.5" />
             批准
@@ -176,7 +176,7 @@ export const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
           <button
             type="button"
             onClick={onReject}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-[13px] font-medium rounded-[var(--radius-sm)] bg-[var(--color-error)] hover:brightness-110 text-white transition-all active:scale-[0.98]"
+            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-[13px] font-medium rounded-[var(--radius-sm)] bg-[var(--color-error)] text-white transition-all"
           >
             <Icon name="x" size="sm" className="w-3.5 h-3.5" />
             拒绝

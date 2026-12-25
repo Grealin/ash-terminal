@@ -1,4 +1,6 @@
-import React from 'react'
+import React, { useRef } from 'react'
+import { useToast } from '@/hooks'
+import { AiIconButton } from './AiControls'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -11,7 +13,30 @@ interface MarkdownRendererProps {
   isStreaming?: boolean
 }
 
+function CodeBlock({ children }: React.PropsWithChildren): React.JSX.Element {
+  const block = useRef<HTMLPreElement>(null)
+  const toast = useToast()
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(block.current?.textContent ?? '')
+      toast.success('代码已复制')
+    } catch {
+      toast.error('复制失败，请手动选择代码')
+    }
+  }
+  return (
+    <div className="ai-code">
+      <div className="flex items-center justify-between pl-3 text-[12px]">
+        代码
+        <AiIconButton icon="copy" title="复制代码" onClick={copy} />
+      </div>
+      <pre ref={block}>{children}</pre>
+    </div>
+  )
+}
+
 const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   // 表格 — 外层包裹 overflow-x-auto 防止撑开气泡
   table: ({ children, ...props }) => (
     <div className="overflow-x-auto max-w-full my-1">
@@ -61,14 +86,14 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, isStreamin
   // 流式输出：纯文本渲染，避免不完整 Markdown 导致的断裂闪烁
   if (isStreaming) {
     return (
-      <p className="can-select text-xs whitespace-pre-wrap leading-relaxed text-gray-800 dark:text-[var(--color-text-primary)]">
+      <p className="can-select text-[13px] whitespace-pre-wrap leading-relaxed text-gray-800 dark:text-[var(--color-text-primary)]">
         {content}
       </p>
     )
   }
 
   return (
-    <div className="markdown-body can-select text-xs leading-relaxed text-gray-800 dark:text-[var(--color-text-primary)]">
+    <div className="markdown-body can-select text-[13px] leading-relaxed text-gray-800 dark:text-[var(--color-text-primary)]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight, rehypeSanitize]}

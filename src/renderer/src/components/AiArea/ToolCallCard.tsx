@@ -141,7 +141,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
       ? 'border-l-[var(--ash-accent)]'
       : success
         ? 'border-l-[var(--color-success)]'
-        : 'border-l-[var(--color-error)]'
+        : 'border-l-[var(--color-text-secondary)]'
 
   return (
     <div className="flex justify-start mb-1.5 animate-[fadeIn_200ms_ease-out] relative">
@@ -182,14 +182,13 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           <span className="flex-1" />
           {/* 状态指示器：双图标叠加透明度过渡 */}
           <div className="relative w-3 h-3 flex-shrink-0">
-            {/* Spinner — 始终在 DOM，completed 时淡出 */}
-            <Icon
-              name="loader-2"
-              size="sm"
-              className={`absolute inset-0 w-3 h-3 animate-spin text-[var(--ash-accent)] transition-opacity duration-300 ${status === 'calling' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-            />
-            {/* 结果图标 — completed 时挂载，带 fadeIn 入场 */}
-            {status !== 'calling' && (
+            {status === 'calling' ? (
+              <Icon
+                name="loader-2"
+                size="sm"
+                className="absolute inset-0 w-3 h-3 motion-safe:animate-spin text-[var(--ash-accent)]"
+              />
+            ) : (
               <Icon
                 name={success ? 'check-circle' : 'x-circle'}
                 size="sm"
@@ -198,6 +197,15 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
             )}
           </div>
         </button>
+
+        {success === false && resultText && !isExpanded && (
+          <p
+            className="can-select ai-muted line-clamp-3 px-2 pb-2 [overflow-wrap:anywhere]"
+            title={resultText}
+          >
+            {resultText}
+          </p>
+        )}
 
         {/* 关键参数 — 展开时在头部下方显示（带更多空间） */}
         {keyParam && isExpanded && (
@@ -221,7 +229,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
                   e.stopPropagation()
                   handleCopy(JSON.stringify(params, null, 2), 'params')
                 }}
-                className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors px-1 py-0.5 rounded hover:bg-[var(--color-bg-primary)]"
+                className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] transition-colors px-1 py-0.5 rounded"
                 title="复制参数"
               >
                 <Icon
@@ -263,7 +271,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
                     e.stopPropagation()
                     handleCopy(toolMessageContent!, 'output')
                   }}
-                  className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors px-1 py-0.5 rounded hover:bg-[var(--color-bg-primary)]"
+                  className="flex items-center gap-0.5 text-[11px] text-[var(--color-text-tertiary)] transition-colors px-1 py-0.5 rounded"
                   title="复制原始输出"
                 >
                   <Icon
