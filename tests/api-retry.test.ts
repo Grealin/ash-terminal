@@ -2,6 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isRateLimitError, retryOnRateLimit } from '../src/main/lib/ai/core/ApiRetry'
 
+test('关闭时立即清除实际的限流等待定时器', { timeout: 1000 }, async () => {
+  const controller = new AbortController()
+  await assert.rejects(
+    retryOnRateLimit(
+      async () => {
+        throw { status: 429 }
+      },
+      {
+        signal: controller.signal,
+        onRetry: () => queueMicrotask(() => controller.abort())
+      }
+    ),
+    { name: 'AbortError' }
+  )
+})
+
 test('429 默认最多重试五次，并在每次重试前等待十秒', async () => {
   let calls = 0
   const delays: number[] = []
