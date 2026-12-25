@@ -1,67 +1,59 @@
-import { useCallback, useRef } from 'react'
+import { useRef, type ComponentProps } from 'react'
 
-export interface SplitterOptions {
-  direction: 'horizontal' | 'vertical'
+interface SplitterOptions {
   minSize: number
   maxSize: number
   currentSize: number
-  onResize: (newSize: number) => void
-  onResizeEnd?: (finalSize: number) => void
-  defaultSize?: number
+  onResize: (size: number) => void
+  defaultSize: number
+  reverse?: boolean
 }
 
-export interface SplitterHandle {
-  onMouseDown: (e: React.MouseEvent) => void
-  onDoubleClick: (e: React.MouseEvent) => void
-}
-
-export function useSplitter(options: SplitterOptions): SplitterHandle {
-  const { direction, minSize, maxSize, currentSize, onResize, onResizeEnd, defaultSize } = options
-  const startPosRef = useRef(0)
-  const startSizeRef = useRef(0)
-
-  const onMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault()
-      startPosRef.current = direction === 'horizontal' ? e.clientX : e.clientY
-      startSizeRef.current = currentSize
-
-      const onMouseMove = (moveEvent: MouseEvent): void => {
-        const delta =
-          direction === 'horizontal'
-            ? moveEvent.clientX - startPosRef.current
-            : moveEvent.clientY - startPosRef.current
-        const newSize = Math.min(maxSize, Math.max(minSize, startSizeRef.current + delta))
-        onResize(newSize)
-      }
-
-      const onMouseUp = (upEvent: MouseEvent): void => {
-        document.removeEventListener('mousemove', onMouseMove)
-        document.removeEventListener('mouseup', onMouseUp)
-        const delta =
-          direction === 'horizontal'
-            ? upEvent.clientX - startPosRef.current
-            : upEvent.clientY - startPosRef.current
-        const finalSize = Math.min(maxSize, Math.max(minSize, startSizeRef.current + delta))
-        onResizeEnd?.(finalSize)
-      }
-
-      document.addEventListener('mousemove', onMouseMove)
-      document.addEventListener('mouseup', onMouseUp)
+export function useSplitter({
+  minSize,
+  maxSize,
+  currentSize,
+  onResize,
+  defaultSize,
+  reverse
+}: SplitterOptions): ComponentProps<'div'> {
+  const start = useRef<number | null>(null)
+  const sign = reverse ? -1 : 1
+  const resize = (value: number): void => onResize(Math.max(minSize, Math.min(maxSize, value)))
+  return {
+    role: 'separator',
+    tabIndex: 0,
+    'aria-orientation': 'vertical',
+    'aria-valuemin': minSize,
+    'aria-valuemax': maxSize,
+    'aria-valuenow': currentSize,
+    title: '拖动或按左右方向键调整宽度，双击恢复默认宽度',
+    onPointerDown(event) {
+      if (event.button !== 0 || !event.isPrimary) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      start.current = event.clientX - sign * currentSize
     },
-    [direction, currentSize, minSize, maxSize, onResize, onResizeEnd]
-  )
-
-  const onDoubleClick = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault()
-      if (defaultSize !== undefined) {
-        onResize(defaultSize)
-        onResizeEnd?.(defaultSize)
-      }
+    onPointerMove(event) {
+      if (start.current !== null && event.currentTarget.hasPointerCapture(event.pointerId))
+        resize(sign * (event.clientX - start.current))
     },
-    [defaultSize, onResize, onResizeEnd]
-  )
-
-  return { onMouseDown, onDoubleClick }
+    onLostPointerCapture() {
+      start.current = null
+    },
+    onDoubleClick() {
+      resize(defaultSize)
+    },
+    onKeyDown(event) {
+      const sizes: Record<string, number> = {
+        ArrowLeft: currentSize - sign * 16,
+        ArrowRight: currentSize + sign * 16,
+        Home: minSize,
+        End: maxSize,
+        Enter: defaultSize
+      }
+      if (!Object.hasOwn(sizes, event.key)) return
+      event.preventDefault()
+      resize(sizes[event.key])
+    }
+  }
 }

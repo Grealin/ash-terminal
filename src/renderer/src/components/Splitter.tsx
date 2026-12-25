@@ -8,22 +8,17 @@ export interface SplitterProps extends ComponentProps<'div'> {
 export const Splitter: React.FC<SplitterProps> = ({
   direction = 'horizontal',
   className,
-  style,
   ...props
-}) => {
-  const isHorizontal = direction === 'horizontal'
-  return (
-    <div
-      className={twMerge(
-        'shrink-0 transition-colors duration-150',
-        'bg-[var(--color-border-primary)]',
-        'hover:bg-[var(--ash-accent)]',
-        'active:bg-[var(--ash-accent)]',
-        isHorizontal ? 'w-0.5 cursor-col-resize hover:w-1' : 'h-0.5 cursor-row-resize hover:h-1',
-        className
-      )}
-      style={{ ...(isHorizontal ? { width: '2px' } : { height: '2px' }), ...style }}
-      {...props}
-    />
-  )
-}
+}) => (
+  <div
+    className={twMerge(
+      'relative z-10 shrink-0 touch-none bg-[var(--color-border-primary)] before:absolute motion-safe:transition-colors',
+      direction === 'horizontal'
+        ? 'w-[2px] cursor-col-resize before:inset-y-0 before:-inset-x-1'
+        : 'h-[2px] cursor-row-resize before:inset-x-0 before:-inset-y-1',
+      'hover:bg-[var(--ash-accent)] focus-visible:bg-[var(--ash-accent)] active:bg-[var(--ash-accent)]',
+      className
+    )}
+    {...props}
+  />
+)

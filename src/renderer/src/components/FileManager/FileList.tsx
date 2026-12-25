@@ -1,4 +1,5 @@
 import { Icon } from '@/components/Icon'
+import { IdleTool } from '@/components/IdleTool'
 import { ConfirmModal, GeneralModal } from '@/components/Modal/GeneralModal'
 import { useSSHConnection, useToast } from '@/hooks'
 import { useModalUpload } from '@/hooks/ModalOpen'
@@ -370,29 +371,18 @@ export const FileListContent: React.FC = () => {
   }
 
   if (!currentSessionId || !isConnected) {
-    return (
-      <div className="flex flex-col h-full p-3 bg-[var(--color-bg-primary)]">
-        <div className="flex items-center justify-center h-full text-[var(--color-text-tertiary)]">
-          <div className="text-center">
-            <Icon name="file" size="xl" className="mx-auto mb-4 opacity-50" />
-            <p className="text-sm">
-              {!currentSessionId ? '选择 SSH 会话以浏览文件' : '等待 SSH 连接建立...'}
-            </p>
-          </div>
-        </div>
-      </div>
-    )
+    return <IdleTool icon="folder" title="远程文件" />
   }
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-bg-primary)]">
       {/* 头部工具栏 */}
-      <div className="flex items-center justify-between p-2 border-b border-[var(--color-border-primary)]">
+      <div className="flex items-center justify-between bg-[var(--color-bg-secondary)] p-2 border-b border-[var(--color-border-primary)]">
         <div className="flex items-center space-x-2">
           <button
             onClick={handleGoBack}
             disabled={realPath === '/'}
-            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             title="返回上级"
           >
             <Icon name="arrow-left" size="sm" />
@@ -402,14 +392,14 @@ export const FileListContent: React.FC = () => {
               setUploadTargetDir(realPath)
               openUploadModal()
             }}
-            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-tertiary)] transition-colors"
+            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] transition-colors"
             title="上传"
           >
             <Icon name="upload" size="sm" />
           </button>
           <button
             onClick={() => loadFiles(realPath)}
-            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-tertiary)] transition-colors"
+            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] transition-colors"
             title="刷新"
           >
             <Icon name="refresh-cw" size="sm" />
@@ -436,14 +426,14 @@ export const FileListContent: React.FC = () => {
             />
             <button
               onMouseDown={handleConfirmEditPath}
-              className="p-1 text-green-600 hover:bg-green-100 dark:hover:bg-green-900/20 rounded-[var(--radius-md)] transition-colors"
+              className="p-1 text-green-600 rounded-[var(--radius-md)] transition-colors"
               title="确认"
             >
               <Icon name="check" size="sm" />
             </button>
             <button
               onMouseDown={handleCancelEditPath}
-              className="p-1 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/20 rounded-[var(--radius-md)] transition-colors"
+              className="p-1 text-red-600 rounded-[var(--radius-md)] transition-colors"
               title="取消"
             >
               <Icon name="x" size="sm" />
@@ -451,7 +441,8 @@ export const FileListContent: React.FC = () => {
           </div>
         ) : (
           <div
-            className="flex items-center justify-between cursor-pointer hover:bg-gray-100 dark:hover:bg-[var(--color-bg-secondary)] rounded-[var(--radius-md)] px-2 py-1 -mx-2 -my-1 transition-colors"
+            className="flex items-center justify-between cursor-pointer rounded-[var(--radius-md)] px-2 py-1 -mx-2 -my-1 transition-colors"
+            data-indicator="left"
             onClick={handleStartEditPath}
             title="点击编辑路径"
           >
@@ -494,8 +485,9 @@ export const FileListContent: React.FC = () => {
           <div className="divide-y divide-gray-100 dark:divide-gray-800">
             {files.map((file) => (
               <div
+                data-indicator="left"
                 key={file.name}
-                className="flex items-center w-full px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-[var(--color-bg-tertiary)] cursor-pointer transition-colors"
+                className="flex items-center w-full px-2 py-1.5 cursor-pointer transition-colors"
                 onDoubleClick={() => {
                   if (file.type === 'directory') {
                     handleDirectoryEnter(file.name)
@@ -523,21 +515,21 @@ export const FileListContent: React.FC = () => {
                   {file.type === 'file' && (
                     <>
                       <button
-                        className="p-0.5 rounded-[var(--radius-md)] text-gray-500 hover:bg-gray-100 dark:hover:bg-[var(--color-bg-secondary)] transition-colors"
+                        className="p-0.5 rounded-[var(--radius-md)] text-gray-500 transition-colors"
                         title="下载"
                         onClick={() => handleDownload(file)}
                       >
                         <Icon name="download" size="sm" />
                       </button>
                       <button
-                        className="p-0.5 rounded-[var(--radius-md)] text-gray-500 hover:bg-gray-100 dark:hover:bg-[var(--color-bg-secondary)] transition-colors"
+                        className="p-0.5 rounded-[var(--radius-md)] text-gray-500 transition-colors"
                         title="编辑"
                         onClick={() => handleEdit(file)}
                       >
                         <Icon name="pencil" size="sm" />
                       </button>
                       <button
-                        className="p-0.5 rounded-[var(--radius-md)] text-[var(--color-error)] hover:bg-red-100 dark:hover:bg-red-900/20 transition-colors"
+                        className="p-0.5 rounded-[var(--radius-md)] text-[var(--color-error)] transition-colors"
                         title="删除"
                         onClick={() => handleAskDelete(file)}
                       >

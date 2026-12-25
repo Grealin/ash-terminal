@@ -1,4 +1,5 @@
 import { Icon } from '@/components/Icon'
+import { IdleTool } from '@/components/IdleTool'
 import { useSSHConnection } from '@/hooks'
 import { SSHService } from '@/services'
 import { currentSessionIdAtom, monitorRefreshIntervalAtom, rightSideBarVisibleAtom } from '@/store'
@@ -162,29 +163,18 @@ export const MonitorListContent: React.FC = () => {
   }
 
   if (!currentSessionId || !isConnected) {
-    return (
-      <div className="flex flex-col h-full p-3 bg-[var(--color-bg-primary)]">
-        <div className="flex items-center justify-center h-full text-[var(--color-text-tertiary)]">
-          <div className="text-center">
-            <Icon name="bar-chart-3" size="xl" className="mx-auto mb-4 opacity-50" />
-            <p className="text-sm">
-              {!currentSessionId ? '选择 SSH 会话以查看系统监控' : '等待 SSH 连接建立...'}
-            </p>
-          </div>
-        </div>
-      </div>
-    )
+    return <IdleTool icon="bar-chart-3" title="系统监控" />
   }
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-bg-primary)]">
       {/* 头部工具栏 */}
-      <div className="flex items-center justify-between p-2 border-b border-[var(--color-border-primary)]">
+      <div className="flex items-center justify-between bg-[var(--color-bg-secondary)] p-2 border-b border-[var(--color-border-primary)]">
         <div className="flex items-center space-x-2">
           <button
             onClick={loadMonitorData}
             disabled={loading}
-            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-tertiary)] transition-colors disabled:opacity-50"
+            className="p-1 rounded-[var(--radius-md)] text-[var(--color-text-tertiary)] transition-colors disabled:opacity-50"
             title="刷新"
           >
             <Icon name="refresh-cw" size="sm" className={loading ? 'animate-spin' : ''} />
@@ -193,36 +183,24 @@ export const MonitorListContent: React.FC = () => {
         <div className="flex items-center space-x-1">
           <button
             onClick={() => setViewMode('system')}
-            className="w-6 h-6 rounded-[var(--radius-md)] text-slate-600 hover:text-slate-700 hover:bg-gray-200 transition-all duration-200 flex items-center justify-center group dark:text-[var(--color-text-tertiary)] dark:hover:text-slate-300 dark:hover:bg-gray-700"
+            className="w-6 h-6 rounded-[var(--radius-md)] text-slate-600 transition-all duration-200 flex items-center justify-center group dark:text-[var(--color-text-tertiary)]"
             title="性能监控"
           >
             {viewMode === 'system' ? (
-              <Icon
-                name="bar-chart-3"
-                size="sm"
-                className="group-hover:scale-110 transition-transform text-[var(--ash-accent)]"
-              />
+              <Icon name="bar-chart-3" size="sm" className="text-[var(--ash-accent)]" />
             ) : (
-              <Icon
-                name="bar-chart-3"
-                size="sm"
-                className="group-hover:scale-110 transition-transform"
-              />
+              <Icon name="bar-chart-3" size="sm" />
             )}
           </button>
           <button
             onClick={() => setViewMode('process')}
-            className="w-6 h-6 rounded-[var(--radius-md)] text-slate-600 hover:text-slate-700 hover:bg-gray-200 transition-all duration-200 flex items-center justify-center group dark:text-[var(--color-text-tertiary)] dark:hover:text-slate-300 dark:hover:bg-gray-700"
+            className="w-6 h-6 rounded-[var(--radius-md)] text-slate-600 transition-all duration-200 flex items-center justify-center group dark:text-[var(--color-text-tertiary)]"
             title="进程列表"
           >
             {viewMode === 'process' ? (
-              <Icon
-                name="list"
-                size="sm"
-                className="group-hover:scale-110 transition-transform text-[var(--ash-accent)]"
-              />
+              <Icon name="list" size="sm" className="text-[var(--ash-accent)]" />
             ) : (
-              <Icon name="list" size="sm" className="group-hover:scale-110 transition-transform" />
+              <Icon name="list" size="sm" />
             )}
           </button>
         </div>

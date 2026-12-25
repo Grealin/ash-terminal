@@ -42,43 +42,50 @@ const App: React.FC = () => {
     void loadSessions()
   }, [loadSessions])
   const tab = useAtomValue(selectedTabAtom)
+  const compact = tab?.status !== 'connected'
+  const toolSize = compact ? 'flex-none h-11' : undefined
   const { updateConfigField } = useConfig()
 
   return (
     <ConfigContext.Provider value={{ updateConfigField }}>
       <RootLayout>
         <DraggableTopBar />
-        <MainContent>
-          <LeftSideBar>
-            <AiInterfaceMain>
-              <SessionPanels>
-                <AiAgentContent />
-              </SessionPanels>
-            </AiInterfaceMain>
-          </LeftSideBar>
+        <MainContent
+          left={
+            <LeftSideBar>
+              <AiInterfaceMain>
+                <SessionPanels>
+                  <AiAgentContent />
+                </SessionPanels>
+              </AiInterfaceMain>
+            </LeftSideBar>
+          }
+          right={
+            <RightSideBar>
+              <SessionListMain>
+                <SessionListContent />
+              </SessionListMain>
+              <FileListMain className={toolSize}>
+                <SessionPanels>
+                  <FileListContent />
+                </SessionPanels>
+              </FileListMain>
+              <MonitorListMain className={toolSize}>
+                <MonitorListContent key={tab?.generation} />
+              </MonitorListMain>
+            </RightSideBar>
+          }
+        >
           <CentralBar>
             <TerminalListMain>
               <TerminalListContent />
             </TerminalListMain>
-            <CommandListMain>
+            <CommandListMain compact={compact}>
               <SessionPanels>
                 <CommandListContent />
               </SessionPanels>
             </CommandListMain>
           </CentralBar>
-          <RightSideBar>
-            <SessionListMain>
-              <SessionListContent />
-            </SessionListMain>
-            <FileListMain>
-              <SessionPanels>
-                <FileListContent />
-              </SessionPanels>
-            </FileListMain>
-            <MonitorListMain>
-              <MonitorListContent key={tab?.generation} />
-            </MonitorListMain>
-          </RightSideBar>
         </MainContent>
         <StatusBar />
         <SessionModal />

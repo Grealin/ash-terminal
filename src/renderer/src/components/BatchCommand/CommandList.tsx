@@ -1,9 +1,11 @@
 import { Icon } from '@/components/Icon'
+import { IdleTool } from '@/components/IdleTool'
 import { useBatchCommand } from '@/hooks'
 import type { ComponentProps } from 'react'
 import { twMerge } from 'tailwind-merge'
 
-export const CommandListMain: React.FC<ComponentProps<'div'>> = ({
+export const CommandListMain: React.FC<ComponentProps<'div'> & { compact?: boolean }> = ({
+  compact,
   children,
   className,
   ...props
@@ -11,12 +13,14 @@ export const CommandListMain: React.FC<ComponentProps<'div'>> = ({
   return (
     <div
       className={twMerge(
-        'flex flex-col flex-1 min-h-0 border-b border-gray-300 dark:border-[var(--color-border-primary)]',
+        'flex flex-col min-h-0 border-b border-[var(--color-border-primary)]',
+        compact ? 'flex-none h-11' : 'flex-1',
         className
       )}
       {...props}
     >
-      {children}
+      {compact && <IdleTool icon="list" title="批量命令" />}
+      <div className={compact ? 'hidden' : 'contents'}>{children}</div>
     </div>
   )
 }
@@ -47,7 +51,7 @@ export const CommandListContent: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-bg-primary)]">
-      <div className="flex items-center justify-between h-[41px] px-2 border-b border-[var(--color-border-primary)]">
+      <div className="flex items-center justify-between bg-[var(--color-bg-secondary)] h-[41px] px-2 border-b border-[var(--color-border-primary)]">
         {/* 左侧按钮组 */}
         <div className="flex items-center space-x-2">
           <button
@@ -56,7 +60,7 @@ export const CommandListContent: React.FC = () => {
             className={twMerge(
               'px-3 py-1 text-xs rounded transition-colors',
               canStart && status !== 'running'
-                ? 'bg-[var(--ash-accent)] hover:opacity-90 text-white'
+                ? 'bg-[var(--ash-accent)] text-white'
                 : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)] cursor-not-allowed'
             )}
             title="开始执行批量命令"
@@ -69,7 +73,7 @@ export const CommandListContent: React.FC = () => {
             className={twMerge(
               'px-3 py-1 text-xs rounded transition-colors',
               canPause
-                ? 'bg-[var(--color-warning)] hover:opacity-90 text-white'
+                ? 'bg-[var(--color-warning)] text-white'
                 : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)] cursor-not-allowed'
             )}
             title="暂停执行"
@@ -82,7 +86,7 @@ export const CommandListContent: React.FC = () => {
             className={twMerge(
               'px-3 py-1 text-xs rounded transition-colors',
               canClear
-                ? 'bg-[var(--color-error)] hover:opacity-90 text-white'
+                ? 'bg-[var(--color-error)] text-white'
                 : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)] cursor-not-allowed'
             )}
             title="清除所有命令"
