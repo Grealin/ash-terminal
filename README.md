@@ -1,6 +1,6 @@
 # AshTerminal
 
-[![版本](https://img.shields.io/badge/version-2.0.0-267a64)](package.json)
+[![版本](https://img.shields.io/badge/version-2.1.0-267a64)](package.json)
 [![许可证](https://img.shields.io/badge/license-MIT-3265a8)](LICENSE)
 [![Electron](https://img.shields.io/badge/Electron-37-47848f)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-087ea4)](https://react.dev/)

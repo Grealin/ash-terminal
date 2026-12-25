@@ -3,6 +3,7 @@ import { selectedTabAtom } from '@/store'
 import { useAtomValue } from 'jotai'
 import type { ComponentProps } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { version } from '../../../../package.json'
 
 export const StatusBar: React.FC<ComponentProps<'footer'>> = ({ className, ...props }) => {
   const { connectionStatus } = useSSHConnection()
@@ -37,7 +38,7 @@ export const StatusBar: React.FC<ComponentProps<'footer'>> = ({ className, ...pr
         </span>
       </div>
       <span className="text-[11px] leading-none" style={{ color: 'var(--color-text-tertiary)' }}>
-        ASH Terminal v2.0.0
+        ASH Terminal v{version}
       </span>
     </footer>
   )
