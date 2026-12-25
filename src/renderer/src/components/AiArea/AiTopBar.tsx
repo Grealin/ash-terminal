@@ -25,7 +25,7 @@ export const AiTopBar: React.FC<AiTopBarProps> = ({
   return (
     <div
       className={twMerge(
-        'flex items-center justify-between h-[41px] border-b border-[var(--color-border-primary)] bg-[var(--color-bg-primary)]',
+        'flex items-center justify-between h-[42px] border-b border-[var(--color-border-primary)] bg-[var(--color-bg-secondary)]',
         className
       )}
       {...props}
@@ -35,12 +35,15 @@ export const AiTopBar: React.FC<AiTopBarProps> = ({
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            aria-pressed={currentView === tab.key}
+            data-indicator="bottom"
+            data-indicator-selected={currentView === tab.key}
             onClick={() => onViewChange(tab.key)}
             className={twMerge(
-              'h-full px-4 text-[13px] transition-colors border-b-2',
+              'h-full cursor-pointer px-4 text-[13px] transition-colors',
               currentView === tab.key
-                ? 'text-[var(--ash-accent)] border-[var(--ash-accent)]'
-                : 'text-[var(--color-text-tertiary)] border-transparent hover:text-[var(--color-text-secondary)]'
+                ? 'font-semibold text-[var(--color-text-primary)]'
+                : 'text-[var(--color-text-secondary)]'
             )}
           >
             {tab.label}
@@ -49,13 +52,15 @@ export const AiTopBar: React.FC<AiTopBarProps> = ({
       </div>
 
       {/* 右侧新建任务按钮 */}
-      <button
-        onClick={onNewTask}
-        className="p-1.5 mr-1 rounded-[var(--radius-sm)] transition-colors hover:bg-[var(--color-bg-secondary)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]"
-        title="新建任务"
-      >
-        <Icon name="file-plus" size="md" />
-      </button>
+      {onNewTask && (
+        <button
+          onClick={onNewTask}
+          className="p-1.5 mr-1 rounded-[var(--radius-sm)] transition-colors text-[var(--color-text-tertiary)]"
+          title="新建任务"
+        >
+          <Icon name="file-plus" size="md" />
+        </button>
+      )}
     </div>
   )
 }

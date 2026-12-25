@@ -1,4 +1,6 @@
 import { AIService } from '@/services'
+import { AiEmpty } from './AiControls'
+import './ai.css'
 import { currentSessionIdAtom } from '@/store/SessionStore'
 import {
   currentMessagesAtom,
@@ -26,13 +28,7 @@ export const AiInterfaceMain: React.FC<ComponentProps<'div'>> = ({
   ...props
 }) => {
   return (
-    <div
-      className={twMerge(
-        'flex flex-col flex-1 min-h-0 border-b border-l border-gray-300 dark:border-[var(--color-border-primary)]',
-        className
-      )}
-      {...props}
-    >
+    <div className={twMerge('flex flex-col flex-1 min-h-0', className)} {...props}>
       {children}
     </div>
   )
@@ -73,7 +69,7 @@ export const AiAgentContent: React.FC = () => {
           }
         )
       } catch (error) {
-        if (!cancelled) setApiConfigError(`会话初始化失败：${String(error)}`)
+        if (!cancelled) setApiConfigError(String(error))
       } finally {
         if (!cancelled) setReady(true)
       }
@@ -129,27 +125,42 @@ export const AiAgentContent: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-full bg-[var(--color-bg-primary)]">
+    <div className="ai-panel flex flex-col h-full bg-[var(--color-bg-primary)]">
       {/* 顶栏 */}
       <AiTopBar
         onViewChange={setCurrentView}
         currentView={currentView}
-        onNewTask={handleNewTask}
+        onNewTask={currentSessionId ? handleNewTask : undefined}
         onApiError={setApiConfigError}
       />
 
       {/* 内容区域 */}
       <div className="flex-1 overflow-hidden">
         <div className={currentView === 'chat' ? 'h-full' : 'hidden'}>
-          <AiChatView
-            apiConfigError={apiConfigError}
-            onClearError={() => setApiConfigError('')}
-            isVisible={currentView === 'chat'}
-            onNavigateToSettings={() => setCurrentView('settings')}
-          />
+          {!currentSessionId ? (
+            <AiEmpty icon="message-square" title="AI 助手">
+              <p className="max-w-[16em] text-[13px] leading-relaxed">
+                连接主机后，在这里询问命令用法、分析日志或排查问题。
+              </p>
+              <button onClick={() => setCurrentView('settings')} className="ai-button">
+                配置 AI 助手
+              </button>
+            </AiEmpty>
+          ) : (
+            <AiChatView
+              apiConfigError={apiConfigError}
+              onClearError={() => setApiConfigError('')}
+              isVisible={currentView === 'chat'}
+              onNavigateToSettings={() => setCurrentView('settings')}
+            />
+          )}
         </div>
         <div className={currentView === 'history' ? 'h-full' : 'hidden'}>
-          <AiHistoryView onViewChange={setCurrentView} isVisible={currentView === 'history'} />
+          <AiHistoryView
+            onNewTask={handleNewTask}
+            onViewChange={setCurrentView}
+            isVisible={currentView === 'history'}
+          />
         </div>
         <div className={currentView === 'settings' ? 'h-full' : 'hidden'}>
           {currentView === 'settings' && <AiSettingsView />}

@@ -15,14 +15,19 @@ import {
 import { Task } from '@shared/models/Task'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useState } from 'react'
-import { twMerge } from 'tailwind-merge'
+import { AiEmpty, AiIconButton } from './AiControls'
 
 interface AiHistoryViewProps {
   onViewChange?: (view: 'chat' | 'history' | 'settings') => void
   isVisible?: boolean
+  onNewTask: () => void
 }
 
-export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVisible }) => {
+export const AiHistoryView: React.FC<AiHistoryViewProps> = ({
+  onViewChange,
+  isVisible,
+  onNewTask
+}) => {
   const currentSessionId = useAtomValue(currentSessionIdAtom)
   const [tasks, setTasks] = useAtom(tasksAtom)
   const setCurrentTask = useSetAtom(currentTaskAtom)
@@ -46,47 +51,6 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
     ? tasks.filter((task) => task.name.toLowerCase().includes(searchText.toLowerCase().trim()))
     : tasks
 
-  const handleNewTask = async (): Promise<void> => {
-    // 如果当前任务正在执行，先停止它
-    if (isProcessing && currentSessionId) {
-      try {
-        await AIService.stopTask(currentSessionId)
-      } catch (error) {
-        console.error('Failed to stop current task:', error)
-      }
-    }
-
-    // 创建临时 Task 对象（使用时间戳生成临时 ID）
-    const tempTask: Task = {
-      id: `temp-${Date.now()}`,
-      sessionId: currentSessionId || '',
-      name: '新任务',
-      createdAt: Date.now(),
-      messages: [],
-      messageCount: 0
-    }
-
-    // 设置临时任务为当前任务
-    setCurrentTask(tempTask)
-    setSelectedTaskId(null) // 临时任务不在历史列表中，所以 selectedTaskId 为 null
-    setCurrentMessages([])
-    setStreamingMessage('')
-    setCurrentThought('')
-    setIsProcessing(false)
-
-    // 如果存在 SSH 连接，清空后端 Agent 的状态
-    if (currentSessionId) {
-      try {
-        await AIService.prepareNewTask(currentSessionId)
-      } catch (error) {
-        console.error('Failed to prepare new task:', error)
-      }
-    }
-
-    // 切换到 chat 视图，等待用户输入问题后再创建新任务
-    onViewChange?.('chat')
-  }
-
   const handleRefresh = async (): Promise<void> => {
     if (!currentSessionId || isLoading) return
 
@@ -94,55 +58,21 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
       setIsLoading(true)
       const taskList = await AIService.getTaskList(currentSessionId)
       setTasks(taskList)
-    } catch (error) {
-      console.error('Failed to refresh tasks:', error)
+    } catch {
+      toast.error('刷新失败，请重试')
     } finally {
       setIsLoading(false)
     }
   }
 
-  // 加载任务列表
   useEffect(() => {
-    if (!currentSessionId) {
-      setTasks([])
-      setSearchText('')
-      return
-    }
-
-    const loadTasks = async (): Promise<void> => {
-      try {
-        const taskList = await AIService.getTaskList(currentSessionId)
-        setTasks(taskList)
-      } catch (error) {
-        console.error('Failed to load tasks:', error)
-      }
-    }
-
-    loadTasks()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSessionId])
-
-  // 监听任务切换事件
-  useEffect(() => {
-    if (!currentSessionId) return
-
-    const unsubscribe = AIService.onTaskSwitched(currentSessionId, () => {
-      // 刷新任务列表
-      AIService.getTaskList(currentSessionId).then((taskList) => {
-        setTasks(taskList)
-      })
+    if (!currentSessionId || !isVisible) return
+    void handleRefresh()
+    return AIService.onTaskSwitched(currentSessionId, () => {
+      void handleRefresh()
     })
-    return () => unsubscribe()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSessionId])
-
-  // 当组件可见时，重新加载任务列表
-  useEffect(() => {
-    if (isVisible) {
-      handleRefresh()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible])
+  }, [currentSessionId, isVisible])
 
   const handleSwitchTask = async (taskId: string): Promise<void> => {
     if (!currentSessionId || isLoading) return
@@ -168,8 +98,8 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
       setIsProcessing(false)
       // 自动切换到对话视图
       onViewChange?.('chat')
-    } catch (error) {
-      console.error('Failed to switch task:', error)
+    } catch {
+      toast.error('无法打开对话，请重试')
     } finally {
       setIsLoading(false)
     }
@@ -249,201 +179,150 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
         setTasks(taskList)
         handleCancelEdit()
       }
-    } catch (error) {
-      console.error('Failed to update task name:', error)
-      handleCancelEdit()
+    } catch {
+      toast.error('重命名失败，请重试')
     }
   }
 
   const formatDate = (timestamp: number): string => {
     const date = new Date(timestamp)
-    const now = new Date()
-    const diff = now.getTime() - date.getTime()
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-
-    if (days === 0) {
-      return '今天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-    } else if (days === 1) {
-      return '昨天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-    } else if (days < 7) {
-      return `${days}天前`
-    } else {
-      return date.toLocaleDateString('zh-CN')
-    }
+    const today = new Date()
+    const yesterday = new Date()
+    yesterday.setDate(today.getDate() - 1)
+    const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    if (date.toDateString() === today.toDateString()) return `今天 ${time}`
+    if (date.toDateString() === yesterday.toDateString()) return `昨天 ${time}`
+    return date.toLocaleDateString('zh-CN')
   }
 
-  const getMessageCount = (task: Task): number => {
-    return task.messageCount ?? task.messages?.length ?? 0
-  }
-
+  if (!currentSessionId)
+    return (
+      <AiEmpty icon="clock" title="历史对话">
+        连接主机后可查看对应的对话记录。
+      </AiEmpty>
+    )
   return (
-    <div className="flex flex-col h-full min-w-[248px] bg-[var(--color-bg-primary)]">
-      {/* 标题栏 */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border-primary)]">
-        <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">历史任务</h3>
-        <div className="flex items-center space-x-2">
-          <span className="text-xs text-[var(--color-text-tertiary)]">{tasks.length} 个任务</span>
-          {/* 刷新按钮 */}
-          <button
-            onClick={handleRefresh}
+    <div className="flex h-full flex-col gap-3 p-3">
+      <div className="flex items-center gap-1">
+        <h3 className="mr-auto text-base font-semibold">
+          历史对话 <span className="ai-muted">{tasks.length}</span>
+        </h3>
+        <AiIconButton
+          icon={isLoading ? 'loader-2' : 'refresh-cw'}
+          title="刷新对话"
+          onClick={handleRefresh}
+          disabled={isLoading}
+        />
+        {!!tasks.length && (
+          <AiIconButton
+            icon="trash-2"
+            title="清空全部对话"
+            onClick={() => setClearAllConfirmOpen(true)}
             disabled={isLoading}
-            className="p-1 text-[var(--color-text-secondary)] hover:text-gray-900 dark:hover:text-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            title="刷新任务列表"
-          >
-            <Icon name="refresh-cw" size="sm" />
-          </button>
-          {/* 清空全部按钮 */}
-          {tasks.length > 0 && (
-            <button
-              onClick={() => setClearAllConfirmOpen(true)}
-              disabled={isLoading}
-              className="p-1 text-[var(--color-text-secondary)] hover:text-[var(--color-error)] dark:hover:text-red-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              title="清空全部任务"
-            >
-              <Icon name="trash-2" size="sm" />
-            </button>
-          )}
-          {/* 创建新任务按钮 */}
-          <button
-            onClick={handleNewTask}
-            className="px-2 py-1 bg-[var(--ash-accent)] hover:opacity-90 text-white rounded-[var(--radius-md)] border border-[var(--ash-accent)] transition-colors shadow-sm hover:shadow-md"
-            title="创建新任务"
-          >
-            <Icon name="plus" size="sm" />
-          </button>
-        </div>
+          />
+        )}
       </div>
-
-      {/* 搜索筛选 */}
-      {tasks.length > 0 && (
-        <div className="px-4 py-2 border-b border-[var(--color-border-primary)]">
-          <div className="relative">
-            <Icon
-              name="search"
-              size="sm"
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] dark:text-[var(--color-text-tertiary)]"
-            />
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="搜索任务名称..."
-              spellCheck={false}
-              className="w-full pl-8 pr-8 py-1.5 text-sm border border-gray-300 dark:border-[var(--color-border-primary)] rounded-[var(--radius-md)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] placeholder-gray-400 dark:placeholder-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--ash-accent)] focus:border-transparent"
-            />
-            {searchText && (
-              <button
-                onClick={() => setSearchText('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--color-text-tertiary)] hover:text-gray-600 dark:text-[var(--color-text-tertiary)] dark:hover:text-gray-300 transition-colors"
-                title="清除筛选"
-              >
-                <Icon name="x" size="xs" />
-              </button>
-            )}
-          </div>
+      {!!tasks.length && (
+        <div className="ai-search">
+          <Icon name="search" size="sm" />
+          <input
+            aria-label="搜索对话"
+            placeholder="搜索对话名称"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) setSearchText('')
+            }}
+          />
+          {searchText && (
+            <AiIconButton icon="x" title="清空搜索" onClick={() => setSearchText('')} />
+          )}
         </div>
       )}
-
-      {/* 任务列表 */}
-      <div className="flex-1 overflow-y-auto relative">
-        {/* 加载遮罩 */}
-        {isLoading && (
-          <div className="absolute inset-0 bg-white/50 dark:bg-[var(--color-bg-primary)]/50 flex items-center justify-center z-10">
-            <div className="flex flex-col items-center space-y-2">
-              <Icon name="loader-2" size="md" className="animate-spin text-[var(--ash-accent)]" />
-              <span className="text-sm text-[var(--color-text-secondary)]">加载任务中...</span>
-            </div>
-          </div>
-        )}
-
-        {!currentSessionId ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-sm text-[var(--color-text-tertiary)]">请先连接 SSH 会话</p>
-          </div>
-        ) : tasks.length === 0 ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-sm text-[var(--color-text-tertiary)]">暂无历史任务</p>
-          </div>
-        ) : filteredTasks.length === 0 ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-sm text-[var(--color-text-tertiary)]">没有匹配的任务</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-200 dark:divide-gray-700">
-            {filteredTasks.map((task) => (
-              <div
-                key={task.id}
-                className={twMerge(
-                  'p-4 cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-[var(--color-bg-tertiary)]',
-                  selectedTaskId === task.id && 'bg-[var(--ash-accent)]/10',
-                  isLoading && 'pointer-events-none opacity-60'
-                )}
-                onClick={() => {
-                  // 编辑模式下不触发切换任务
-                  if (editingTaskId !== task.id && !isLoading) {
-                    handleSwitchTask(task.id)
-                  }
+      <div className="-mr-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-3" aria-busy={isLoading}>
+        {!filteredTasks.length &&
+          !isLoading &&
+          (tasks.length ? (
+            <AiEmpty icon="search" title="没有匹配的对话">
+              <button className="ai-button" onClick={() => setSearchText('')}>
+                清空搜索
+              </button>
+            </AiEmpty>
+          ) : (
+            <AiEmpty icon="clock" title="暂无历史对话">
+              <button className="ai-button" onClick={onNewTask}>
+                开始新对话
+              </button>
+            </AiEmpty>
+          ))}
+        {filteredTasks.map((task) => (
+          <div className="ai-card relative" data-current={task.id === selectedTaskId} key={task.id}>
+            {editingTaskId === task.id ? (
+              <form
+                className="flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleSaveEdit(task.id)
                 }}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0 mr-2">
-                    {editingTaskId === task.id ? (
-                      <input
-                        type="text"
-                        value={editingName}
-                        onChange={(e) => setEditingName(e.target.value)}
-                        onBlur={() => handleSaveEdit(task.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            handleSaveEdit(task.id)
-                          } else if (e.key === 'Escape') {
-                            handleCancelEdit()
-                          }
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        spellCheck={false}
-                        className="w-full px-2 py-1 text-sm border border-[var(--ash-accent)] rounded-[var(--radius-md)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] focus:outline-none"
-                        autoFocus
-                      />
-                    ) : (
-                      <h4
-                        className="text-sm font-medium text-[var(--color-text-primary)] truncate max-w-[180px]"
-                        title={task.name}
-                      >
-                        {task.name}
-                      </h4>
-                    )}
-                    <div className="flex items-center mt-1 space-x-2 text-xs text-[var(--color-text-tertiary)]">
-                      <span>{formatDate(task.createdAt)}</span>
-                      <span>•</span>
-                      <span>{getMessageCount(task)} 条消息</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}>
-                    {/* 编辑按钮 */}
-                    <button
-                      onClick={() => handleStartEdit(task)}
-                      className="p-1 text-[var(--color-text-tertiary)] hover:text-[var(--ash-accent)] transition-colors"
-                      title="重命名"
-                    >
-                      <Icon name="pencil" size="sm" />
-                    </button>
-                    {/* 删除按钮 */}
-                    <button
-                      onClick={() => handleAskDelete(task)}
-                      className="p-1 text-[var(--color-text-tertiary)] hover:text-[var(--color-error)] dark:hover:text-red-400 transition-colors"
-                      title="删除"
-                    >
-                      <Icon name="trash-2" size="sm" />
-                    </button>
-                  </div>
+                <input
+                  className="ai-field min-w-0 flex-1"
+                  autoFocus
+                  aria-label="对话名称"
+                  value={editingName}
+                  onChange={(e) => setEditingName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) handleCancelEdit()
+                  }}
+                />
+                <AiIconButton
+                  icon="check"
+                  title="保存名称"
+                  type="submit"
+                  disabled={!editingName.trim()}
+                />
+                <AiIconButton icon="x" title="取消重命名" onClick={handleCancelEdit} />
+              </form>
+            ) : (
+              <>
+                <button
+                  data-indicator="left"
+                  className="ai-history-open"
+                  title={task.name}
+                  aria-current={selectedTaskId === task.id}
+                  disabled={isLoading}
+                  onClick={() => handleSwitchTask(task.id)}
+                >
+                  <span className="flex items-start gap-1">
+                    <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] font-medium">
+                      {task.name}
+                    </span>
+                    {selectedTaskId === task.id && <span className="ai-badge">当前</span>}
+                  </span>
+                  <span className="ai-muted mt-2 block pr-16">
+                    {formatDate(task.createdAt)} · {task.messageCount ?? task.messages?.length ?? 0}{' '}
+                    条消息
+                  </span>
+                </button>
+                <div className="absolute right-2 bottom-2 flex items-center">
+                  <AiIconButton
+                    icon="pencil"
+                    title="重命名"
+                    onClick={() => handleStartEdit(task)}
+                    disabled={isLoading}
+                  />
+                  <AiIconButton
+                    icon="trash-2"
+                    title="删除对话"
+                    onClick={() => handleAskDelete(task)}
+                    disabled={isLoading}
+                  />
                 </div>
-              </div>
-            ))}
+              </>
+            )}
           </div>
-        )}
+        ))}
       </div>
-
       {/* 确认删除对话框 */}
       <ConfirmModal
         isOpen={confirmOpen}
@@ -453,7 +332,7 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
         }}
         onConfirm={handleConfirmDelete}
         title="确认删除"
-        message={`确定要删除任务${pendingDeleteTask ? `「${pendingDeleteTask.name}」` : ''}吗？此操作不可撤销。`}
+        message={`确定要删除对话${pendingDeleteTask ? `「${pendingDeleteTask.name}」` : ''}吗？此操作不可撤销。`}
         confirmText="删除"
         cancelText="取消"
       />
@@ -464,7 +343,7 @@ export const AiHistoryView: React.FC<AiHistoryViewProps> = ({ onViewChange, isVi
         onClose={() => setClearAllConfirmOpen(false)}
         onConfirm={handleClearAllTasks}
         title="确认清空"
-        message={`确定要清空当前会话的全部 ${tasks.length} 个任务吗？所有任务和对话记录将被永久删除，此操作不可撤销。`}
+        message={`确定要清空当前会话的全部 ${tasks.length} 条对话吗？所有对话记录将被永久删除，此操作不可撤销。`}
         confirmText="清空全部"
         cancelText="取消"
       />
