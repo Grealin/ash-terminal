@@ -26,7 +26,7 @@ export const ShortcutModal: React.FC = () => {
           <button
             onClick={handleClose}
             className={twMerge(
-              'rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-secondary)]'
+              'rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors'
             )}
           >
             <Icon name="x" size="md" />
@@ -170,7 +170,7 @@ export const ShortcutModal: React.FC = () => {
             onClick={handleClose}
             className={twMerge(
               'rounded-[var(--radius-lg)] px-4 py-2 text-sm font-medium text-white',
-              'bg-[var(--ash-accent)] hover:opacity-90 transition-colors'
+              'bg-[var(--ash-accent)] transition-colors'
             )}
           >
             确定

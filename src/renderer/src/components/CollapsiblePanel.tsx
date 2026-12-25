@@ -21,8 +21,9 @@ export const CollapsiblePanel: React.FC<CollapsiblePanelProps> = ({
 }) => (
   <div className={twMerge('flex flex-col', className)}>
     <button
+      data-indicator="left"
       onClick={onToggle}
-      className="flex items-center h-9 px-3 shrink-0 cursor-pointer text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] transition-colors"
+      className="flex items-center h-9 px-3 shrink-0 cursor-pointer text-[var(--color-text-secondary)] transition-colors"
     >
       <Icon
         name={expanded ? 'chevron-down' : 'chevron-right'}

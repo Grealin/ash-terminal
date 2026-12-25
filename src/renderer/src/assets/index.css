@@ -69,7 +69,9 @@
     --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
 
     /* 字体 */
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans:
+      'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC',
+      sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
 
     /* 字号 */
@@ -82,14 +84,14 @@
 
     /* 亮色模式颜色 */
     --color-bg-primary: #ffffff;
-    --color-bg-secondary: #f8f9fa;
+    --color-bg-secondary: #f3f6fa;
     --color-bg-tertiary: #f1f3f5;
     --color-bg-elevated: #ffffff;
-    --color-border-primary: #e9ecef;
+    --color-border-primary: #cfd7e2;
     --color-border-secondary: #f1f3f5;
     --color-text-primary: #1a1d23;
-    --color-text-secondary: #6c757d;
-    --color-text-tertiary: #adb5bd;
+    --color-text-secondary: #576474;
+    --color-text-tertiary: #6c798b;
     /* 强调色由 useAccentColor hook 动态管理，此处仅提供初始回退 */
     --ash-accent: #5b8def;
     --ash-accent-hover: #4a7de0;
@@ -108,10 +110,10 @@
     --color-bg-secondary: #212429;
     --color-bg-tertiary: #2a2e35;
     --color-bg-elevated: #2a2e35;
-    --color-border-primary: #343840;
+    --color-border-primary: #393e48;
     --color-border-secondary: #2a2e35;
     --color-text-primary: #eceef0;
-    --color-text-secondary: #9da3ae;
+    --color-text-secondary: #b0b8c4;
     --color-text-tertiary: #5f6672;
     /* 注意：强调色完全由 JS 动态管理，不在 CSS 中定义 .dark 回退值 */
     --color-success: #3fb950;
@@ -170,6 +172,53 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background: var(--color-text-tertiary);
+  }
+}
+
+/* 仅导航、标签和列表项显式启用色条，独立按钮保持静态。 */
+@layer base {
+  [data-indicator] {
+    position: relative;
+  }
+}
+
+:where(button, [role='button'], [data-indicator]):not(:disabled, [aria-disabled='true']) {
+  cursor: pointer;
+}
+
+[data-indicator]:not(:disabled, [aria-disabled='true']) {
+  --indicator-size: 2px;
+  --indicator-width: 100%;
+  --indicator-height: var(--indicator-size);
+  &:is(:active, :focus-visible) {
+    --indicator-size: 3px;
+    outline: none;
+  }
+
+  /* 嵌套操作（例如文件行内的删除按钮）只点亮当前控件。 */
+  &:is(:hover, :active, :focus-visible, [data-indicator-selected='true']):not(
+      :has(button:is(:hover, :active, :focus-visible))
+    )::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    left: 0;
+    bottom: 0;
+    width: var(--indicator-width);
+    height: var(--indicator-height);
+    background: var(--ash-accent);
+  }
+
+  &[data-indicator='left'] {
+    --indicator-width: var(--indicator-size);
+    --indicator-height: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  button:focus-visible,
+  [role='button']:focus-visible {
+    outline: 2px solid Highlight;
   }
 }
 

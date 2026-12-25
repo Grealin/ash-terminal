@@ -65,12 +65,12 @@ export const GeneralModal: React.FC<GeneralModalProps> = ({
                 onClick={onClose}
                 className={twMerge(
                   'w-8 h-8 rounded-[var(--radius-md)] transition-all duration-200',
-                  'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-tertiary)]',
+                  'text-[var(--color-text-tertiary)]',
                   'flex items-center justify-center group'
                 )}
                 title="关闭"
               >
-                <Icon name="x" size="sm" className="group-hover:scale-110 transition-transform" />
+                <Icon name="x" size="sm" />
               </button>
             )}
           </div>
@@ -116,7 +116,7 @@ export const ConfirmModal: React.FC<{
             onClick={onClose}
             className={twMerge(
               'px-4 py-2 rounded-[var(--radius-lg)] text-sm font-medium transition-all duration-200',
-              'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)]'
+              'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]'
             )}
           >
             {cancelText}
@@ -126,7 +126,7 @@ export const ConfirmModal: React.FC<{
             onClick={handleConfirm}
             className={twMerge(
               'px-4 py-2 rounded-[var(--radius-lg)] text-sm font-medium transition-all duration-200',
-              'text-white bg-[var(--ash-accent)] hover:opacity-90'
+              'text-white bg-[var(--ash-accent)]'
             )}
           >
             {confirmText}

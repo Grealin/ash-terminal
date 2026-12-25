@@ -69,7 +69,7 @@ export const SheetModal: React.FC<SheetModalProps> = ({
             <h3 className="text-[16px] font-semibold text-[var(--color-text-primary)]">{title}</h3>
             <button
               onClick={onClose}
-              className="w-7 h-7 flex items-center justify-center text-[var(--color-text-tertiary)] hover:text-[var(--ash-accent)] transition-colors"
+              className="w-7 h-7 flex items-center justify-center text-[var(--color-text-tertiary)] transition-colors"
             >
               <Icon name="x" size="sm" />
             </button>

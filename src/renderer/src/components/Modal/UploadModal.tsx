@@ -123,7 +123,7 @@ export const UploadModal: React.FC = () => {
         <>
           <button
             type="button"
-            className="px-4 py-2 text-sm rounded-[var(--radius-md)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-secondary)] transition-colors"
+            className="px-4 py-2 text-sm rounded-[var(--radius-md)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] transition-colors"
             onClick={onClose}
             disabled={isUploading}
           >
@@ -131,7 +131,7 @@ export const UploadModal: React.FC = () => {
           </button>
           <button
             type="button"
-            className="px-4 py-2 text-sm rounded-[var(--radius-md)] bg-[var(--ash-accent)] hover:opacity-90 text-white transition-colors"
+            className="px-4 py-2 text-sm rounded-[var(--radius-md)] bg-[var(--ash-accent)] text-white transition-colors"
             onClick={handleUpload}
             disabled={!canSubmit}
           >

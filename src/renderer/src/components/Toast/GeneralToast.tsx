@@ -230,8 +230,8 @@ export const GeneralToast: React.FC<GeneralToastProps> = ({
             aria-label="关闭"
             onClick={handleClose}
             className={twMerge(
-              'btn btn-ghost btn-xs text-slate-500 hover:text-slate-700',
-              'dark:text-[var(--color-text-tertiary)] dark:hover:text-slate-200'
+              'grid size-6 place-items-center text-slate-500',
+              'dark:text-[var(--color-text-tertiary)]'
             )}
           >
             <Icon name="x" size="sm" />

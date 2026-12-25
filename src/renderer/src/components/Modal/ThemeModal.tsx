@@ -67,7 +67,7 @@ export const ThemeModal: React.FC = () => {
             type="button"
             onClick={handleCancel}
             disabled={saving}
-            className="px-4 py-1.5 text-[13px] rounded-[var(--radius-md)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] transition-colors"
+            className="px-4 py-1.5 text-[13px] rounded-[var(--radius-md)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] transition-colors"
           >
             取消
           </button>
@@ -75,7 +75,7 @@ export const ThemeModal: React.FC = () => {
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="px-4 py-1.5 text-[13px] rounded-[var(--radius-md)] bg-[var(--ash-accent)] text-white hover:opacity-90 transition-colors disabled:opacity-50"
+            className="px-4 py-1.5 text-[13px] rounded-[var(--radius-md)] bg-[var(--ash-accent)] text-white transition-colors disabled:opacity-50"
           >
             {saving ? '保存中...' : '保存'}
           </button>
@@ -143,9 +143,8 @@ export const ThemeModal: React.FC = () => {
                 <div
                   className={twMerge(
                     'w-8 h-8 rounded-full transition-all duration-150',
-                    selectedAccent === preset.id
-                      ? 'ring-2 ring-offset-2 ring-[var(--ash-accent)] scale-110'
-                      : 'hover:scale-105'
+                    selectedAccent === preset.id &&
+                      'ring-2 ring-offset-2 ring-[var(--ash-accent)] scale-110'
                   )}
                   style={{
                     backgroundColor: preset.light.accent,

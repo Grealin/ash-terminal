@@ -61,7 +61,7 @@ export const MonitorSettingsModal: React.FC = () => {
           <button
             onClick={handleClose}
             className={twMerge(
-              'rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-secondary)]'
+              'rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors'
             )}
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -123,8 +123,7 @@ export const MonitorSettingsModal: React.FC = () => {
           <button
             onClick={handleClose}
             className={twMerge(
-              'rounded-[var(--radius-md)] border border-[var(--color-border-primary)] px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)]',
-              'hover:bg-[var(--color-bg-secondary)] focus:outline-none focus:ring-1 focus:ring-[var(--ash-accent)]'
+              'rounded-[var(--radius-md)] border border-[var(--color-border-primary)] px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)]'
             )}
           >
             取消
@@ -132,8 +131,7 @@ export const MonitorSettingsModal: React.FC = () => {
           <button
             onClick={handleSave}
             className={twMerge(
-              'rounded-[var(--radius-md)] bg-[var(--ash-accent)] px-4 py-2 text-sm font-medium text-white',
-              'hover:opacity-90 focus:outline-none focus:ring-1 focus:ring-[var(--ash-accent)]'
+              'rounded-[var(--radius-md)] bg-[var(--ash-accent)] px-4 py-2 text-sm font-medium text-white'
             )}
           >
             保存

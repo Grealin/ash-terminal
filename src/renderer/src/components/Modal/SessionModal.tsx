@@ -206,7 +206,7 @@ export const SessionModal: React.FC = () => {
             onClick={handleCancel}
             className={twMerge(
               'px-4 py-2 rounded-[var(--radius-lg)] text-sm font-medium transition-all duration-200',
-              'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)]'
+              'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]'
             )}
             disabled={saving}
           >
@@ -218,7 +218,7 @@ export const SessionModal: React.FC = () => {
             onClick={handleSave}
             className={twMerge(
               'px-4 py-2 rounded-[var(--radius-lg)] text-sm font-medium transition-all duration-200',
-              'text-white bg-[var(--ash-accent)] hover:opacity-90',
+              'text-white bg-[var(--ash-accent)]',
               'disabled:opacity-50 disabled:cursor-not-allowed'
             )}
             disabled={!isFormValid || saving}
@@ -480,7 +480,7 @@ export const SessionModal: React.FC = () => {
                       onClick={handleSelectKeyFile}
                       className={twMerge(
                         'px-4 py-2 rounded-[var(--radius-lg)] text-sm font-medium transition-all duration-200 whitespace-nowrap',
-                        'text-white bg-[var(--ash-accent)] hover:opacity-90'
+                        'text-white bg-[var(--ash-accent)]'
                       )}
                     >
                       选择文件
