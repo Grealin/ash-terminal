@@ -1,6 +1,7 @@
 import { getAiConfig } from '@/lib/AiConfigStore'
 import { ChatCompletionTool } from '@shared/models/OpenAICompatible'
 import { EventEmitter } from 'events'
+import { checkCommandApproval } from './commandApproval'
 import {
   BaseTool,
   CommandTool,
@@ -202,29 +203,7 @@ export class ToolManager extends EventEmitter {
           return { needsApproval: false }
         }
 
-        // 检查黑名单（优先级最高）
-        for (const deniedPrefix of autoApproval.commandFilter.deniedCommandPrefixes) {
-          if (command.trim().startsWith(deniedPrefix)) {
-            return {
-              needsApproval: true,
-              reason: `命令 "${command}" 在黑名单中，拒绝执行`
-            }
-          }
-        }
-
-        // 检查白名单
-        const isInWhitelist = autoApproval.commandFilter.allowedCommandPrefixes.some((prefix) =>
-          command.trim().startsWith(prefix)
-        )
-        if (isInWhitelist) {
-          return { needsApproval: false } // 白名单中的命令自动批准
-        }
-
-        // 不在白名单中，需要用户批准
-        return {
-          needsApproval: true,
-          reason: `命令 "${command}" 不在白名单中，需要用户批准`
-        }
+        return checkCommandApproval(command, autoApproval.commandFilter)
       }
 
       // 其他工具：检查是否在允许列表中

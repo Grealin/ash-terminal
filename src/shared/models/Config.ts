@@ -26,7 +26,7 @@ export interface AiConfig {
       allowedTools: string[] // 自动批准的工具名称列表（白名单）
       commandFilter: {
         allowedCommandPrefixes: string[] // 允许的命令前缀
-        deniedCommandPrefixes: string[] // 禁止的命令前缀
+        deniedCommandPrefixes: string[] // 黑名单关键词，匹配命令任意位置（沿用旧配置键）
       }
     }
     // 用户额外提示词
