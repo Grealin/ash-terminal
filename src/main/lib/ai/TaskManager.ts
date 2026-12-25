@@ -137,8 +137,16 @@ export class TaskManager {
    * 关闭会话（清理 Agent 和所有资源）
    */
   closeSession(sessionId: string): void {
-    agentPool.removeAgent(sessionId)
-    taskStoreManager.removeStore(sessionId)
+    try {
+      agentPool.removeAgent(sessionId)
+    } finally {
+      taskStoreManager.removeStore(sessionId)
+    }
+  }
+
+  closeAllSessions(): void {
+    agentPool.clear()
+    taskStoreManager.clear()
   }
 
   /**

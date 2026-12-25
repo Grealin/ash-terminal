@@ -10,6 +10,7 @@ import { AgentConfig } from '@shared/models/AI'
  */
 class AgentPool {
   private agents: Map<string, Agent> = new Map()
+  private closing = new Set<Promise<void>>()
 
   /**
    * 获取 Agent 实例
@@ -55,21 +56,32 @@ class AgentPool {
    */
   removeAgent(sessionId: string): boolean {
     const agent = this.agents.get(sessionId)
-    if (agent) {
-      agent.dispose()
-      return this.agents.delete(sessionId)
+    if (!agent) return false
+    // 同步解除绑定，重新连接同一 ID 时不能拿到上一轮正在退出的 Agent。
+    this.agents.delete(sessionId)
+    const finished = agent.dispose()
+    if (finished) {
+      this.closing.add(finished)
+      void finished.finally(() => this.closing.delete(finished))
     }
-    return false
+    return true
+  }
+
+  async waitForClosing(): Promise<void> {
+    await Promise.allSettled(this.closing)
   }
 
   /**
    * 清空所有 Agent
    */
   clear(): void {
-    this.agents.forEach((agent) => {
-      agent.dispose()
-    })
-    this.agents.clear()
+    for (const id of this.agents.keys()) {
+      try {
+        this.removeAgent(id)
+      } catch (error) {
+        console.warn('[AgentPool] 释放会话失败:', error)
+      }
+    }
   }
 
   /**

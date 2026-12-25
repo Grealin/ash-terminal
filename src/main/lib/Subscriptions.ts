@@ -10,7 +10,7 @@ import { WebContents } from 'electron'
  *
  * 解决方案：
  * 1. `trackSubscription` 仅将清理函数存入 Map，不操作 WebContents
- * 2. `initSubscriptionCleanup` 向 WebContents 注册唯一一个 `destroyed` 监听器
+ * 2. `disconnectAllSSH` 在窗口销毁、重载或崩溃时统一释放订阅
  * 3. 会话断开时通过 `cleanupSubscriptions` 主动执行清理
  *
  * 这样 WebContents 上始终只有 1 个 `destroyed` 监听器（而非 12+ 个）。
@@ -91,20 +91,6 @@ export function cleanupAllSubscriptions(): void {
     }
   }
   cleanupRegistry.clear()
-}
-
-/**
- * 注册全局 WebContents destroyed 监听器
- *
- * 仅在应用启动时调用一次。向 webContents 注册**唯一一个** `destroyed` 监听器，
- * 窗口关闭时统一清理所有订阅。这是 WebContents 上唯一的 `destroyed` 监听器。
- *
- * @param webContents 主窗口的 WebContents
- */
-export function initSubscriptionCleanup(webContents: WebContents): void {
-  webContents.on('destroyed', () => {
-    cleanupAllSubscriptions()
-  })
 }
 
 /**

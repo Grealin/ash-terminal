@@ -1,4 +1,4 @@
-import { disconnectAllSSH, initConfigStore, initSessionStore, initSubscriptionCleanup } from '@/lib'
+import { agentPool, disconnectAllSSH, initConfigStore, initSessionStore } from '@/lib'
 import { initAiConfigStore } from '@/lib/AiConfigStore'
 import { closeDatabase, initDatabase } from '@/lib/database/core/Database'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -33,11 +33,8 @@ function createWindow(): void {
     }
   })
 
-  // 注册全局 WebContents destroyed 清理监听器
-  // 使用集中式注册表替代分散的 event.sender.on('destroyed') 模式，
-  // 避免监听器累积导致 MaxListenersExceededWarning
-  initSubscriptionCleanup(mainWindow.webContents)
-  mainWindow.webContents.on('destroyed', disconnectAllSSH)
+  // 关闭窗口（包括 macOS）、渲染进程崩溃及整页重载都立即释放旧会话。
+  mainWindow.webContents.once('destroyed', disconnectAllSSH)
   mainWindow.webContents.on('render-process-gone', disconnectAllSSH)
   mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
     if (mainFrame && !inPlace) disconnectAllSSH()
@@ -104,7 +101,7 @@ app.whenReady().then(async () => {
   app.on('activate', function () {
     // 在macOS上，当出现以下情况时，通常会在应用程序中重新创建窗口
     // 单击dock图标后，没有其他打开的窗口。icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (quitState === 'idle' && BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
@@ -117,11 +114,32 @@ app.on('window-all-closed', () => {
   }
 })
 
-// 应用退出前的清理工作
-app.on('before-quit', () => {
+// 窗口已关闭，不再接收新的连接请求。等待已移出连接池的 Agent 完成最后的历史写入。
+let quitState: 'idle' | 'waiting' | 'ready' = 'idle'
+app.on('will-quit', (event) => {
+  if (quitState === 'ready') return
+  event.preventDefault()
+  if (quitState === 'waiting') return
+  quitState = 'waiting'
   disconnectAllSSH()
-  // 关闭数据库连接
-  closeDatabase()
+  const finish = (): void => {
+    if (quitState === 'ready') return
+    quitState = 'ready'
+    clearTimeout(deadline)
+    try {
+      closeDatabase()
+    } catch (error) {
+      console.error('关闭数据库失败:', error)
+    } finally {
+      // 等本轮 will-quit 的 preventDefault 生效；在微任务中直接 quit 会被 Electron 忽略。
+      setImmediate(() => app.quit())
+    }
+  }
+  const deadline = setTimeout(() => {
+    console.warn('等待 AI 任务结束超时，继续退出')
+    finish()
+  }, 3000)
+  void agentPool.waitForClosing().then(finish, finish)
 })
 
 // 在此文件中，您可以包含应用程序的其他特定主进程

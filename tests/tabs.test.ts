@@ -1,4 +1,4 @@
-// yarn esbuild tests/tabs.test.ts --bundle --platform=node --packages=external --tsconfig=tsconfig.node.json --outfile=out/tabs.test.cjs
+// yarn esbuild tests/tabs.test.ts --bundle --platform=node --packages=external --alias:@/services=./src/renderer/src/services --tsconfig=tsconfig.node.json --outfile=out/tabs.test.cjs
 // node --test out/tabs.test.cjs
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
@@ -9,6 +9,10 @@ import { Server } from 'ssh2'
 import type { SSHConfig } from '../src/shared/models'
 import { connectSSH, disconnectSSH, disconnectAllSSH, getSSH } from '../src/main/lib/SSHPool'
 import { getPTYWorkingDirectory } from '../src/main/lib/WorkingDirectory'
+import { getSubscriptionCount, trackSubscription } from '../src/main/lib/Subscriptions'
+import { agentPool } from '../src/main/lib/ai/AgentManager'
+import { taskStoreManager } from '../src/main/lib/ai/storage/TaskStore'
+import { AiMode } from '../src/shared/models/AI'
 import {
   activeTerminalSessionsAtom,
   closeTabAtom,
@@ -141,3 +145,90 @@ test('本机 SSH 双连接：首屏、回显、目录、断线和握手取消互
   b.writeToShell('still here')
   assert.deepEqual(await echo, ['b:still here'])
 })
+
+test(
+  '反复关闭全部会话：服务端收到断开，挂起命令、握手、订阅和 Agent 全部释放',
+  { timeout: 15000 },
+  async (t) => {
+    const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+      type: 'pkcs1',
+      format: 'pem'
+    })
+    const clients = new Set<NodeJS.EventEmitter>()
+    const server = new Server({ hostKeys: [hostKey] }, (client) => {
+      clients.add(client)
+      client.on('error', () => undefined)
+      client.once('close', () => clients.delete(client))
+      client.on('authentication', (ctx) => {
+        if (ctx.username === 'pending') server.emit('handshake-pending')
+        else ctx.accept()
+      })
+      client.on('session', (accept) => {
+        const session = accept()
+        session.on('exec', (accept) => {
+          const stream = accept()
+          stream.on('error', () => undefined)
+          stream.write('partial')
+          server.emit('command-pending')
+        })
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => {
+      disconnectAllSSH()
+      server.close()
+    })
+    const { port } = server.address()
+    for (let i = 0; i < 5; i++) {
+      const ids = ['first', 'second', 'third']
+      const connected = await Promise.all(ids.map((id) => connectSSH(profile(id, port))))
+      assert.ok(connected.every((result) => result.success))
+      const pending = once(server, 'handshake-pending')
+      const connecting = connectSSH(profile('pending', port))
+      await pending
+      const commandStarted = once(server, 'command-pending')
+      const command = assert.rejects(getSSH('first')!.execCommand('fixture'), /SSH 连接已关闭/)
+      await commandStarted
+      let removed = 0
+      for (const id of ids) {
+        await agentPool.createAgent({ sessionId: id, mode: AiMode.AGENT, operatingSystem: 'test' })
+        trackSubscription('onShellData', id, {} as Electron.WebContents, () => {
+          removed++
+        })
+      }
+      const orphan = taskStoreManager.getStore('orphan')
+      trackSubscription('onTaskStream', 'orphan', {} as Electron.WebContents, () => {
+        removed++
+      })
+      assert.equal(clients.size, 4)
+      const closed = [...clients].map(
+        (client) => new Promise<void>((resolve) => client.once('close', resolve))
+      )
+      // 模拟一个 Shell 关闭异常，仍需销毁其底层连接并继续关闭其他会话。
+      const log = t.mock.method(console, 'error', () => undefined)
+      if (i === 0) {
+        t.mock.method(getSSH('second')!, 'closeShell', () => {
+          throw new Error('fixture shell close failure')
+        })
+      }
+      disconnectAllSSH()
+      assert.equal(log.mock.callCount(), i === 0 ? 1 : 0)
+      if (i === 0)
+        assert.match(String(log.mock.calls[0].arguments[1]), /fixture shell close failure/)
+      log.mock.restore()
+      for (const id of ids) assert.equal(getSSH(id), undefined)
+      disconnectAllSSH()
+      await Promise.all([command, agentPool.waitForClosing(), ...closed])
+      assert.equal((await connecting).success, false)
+      assert.equal(clients.size, 0)
+      assert.equal(getSubscriptionCount(), 0)
+      assert.equal(removed, 4)
+      for (const id of ids) {
+        assert.equal(getSSH(id), undefined)
+        assert.equal(agentPool.getAgent(id), undefined)
+      }
+      assert.notEqual(taskStoreManager.getStore('orphan'), orphan)
+    }
+  }
+)

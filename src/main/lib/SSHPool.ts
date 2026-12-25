@@ -1,6 +1,6 @@
 import type { SSHConfig } from '@shared/models'
 import { SSH2Wrapper } from './SSH2Wrapper'
-import { cleanupSubscriptions } from './Subscriptions'
+import { cleanupAllSubscriptions, cleanupSubscriptions } from './Subscriptions'
 import { taskManager } from './ai/TaskManager'
 
 // 握手前即登记，允许关闭正在连接的标签；业务操作只能获取就绪的连接。
@@ -23,7 +23,17 @@ export function disconnectSSH(id: string): void {
 }
 
 export function disconnectAllSSH(): void {
-  for (const id of connections.keys()) disconnectSSH(id)
+  // 先移除订阅，防止关闭期间继续向已销毁的 WebContents 发送事件。
+  cleanupAllSubscriptions()
+  for (const id of [...connections.keys()]) {
+    try {
+      disconnectSSH(id)
+    } catch (error) {
+      console.error(`[SSHPool] 关闭 SSH 会话 ${id} 失败:`, error)
+    }
+  }
+  // 包括只浏览过历史、已不在 SSH 连接池中的会话。
+  taskManager.closeAllSessions()
 }
 
 export async function connectSSH(config: SSHConfig): Promise<{ success: boolean; error?: string }> {
