@@ -10,6 +10,11 @@ export const isModalAboutOpenAtom = atom<boolean>(false)
 export const isModalShortcutOpenAtom = atom<boolean>(false)
 export const editingSessionAtom = atom<SSHConfig | null>(null)
 
+export const openSessionEditorAtom = atom(null, (_get, set, session: SSHConfig | null) => {
+  set(editingSessionAtom, session)
+  set(isModalSessionOpenAtom, true)
+})
+
 // 上传文件模态框
 export const isModalUploadOpenAtom = atom<boolean>(false)
 

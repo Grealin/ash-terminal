@@ -5,7 +5,6 @@ import {
   useModalAbout,
   useModalFileSetting,
   useModalLayout,
-  useModalSession,
   useModalShortcut,
   useModalTheme
 } from '@/hooks'
@@ -18,7 +17,7 @@ import {
   currentSessionIdAtom,
   currentTaskAtom,
   currentThoughtAtom,
-  editingSessionAtom,
+  openSessionEditorAtom,
   isAiProcessingAtom,
   streamingMessageAtom
 } from '@/store'
@@ -36,8 +35,7 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
   const { openModal: openAboutModal } = useModalAbout()
   const { openModal: openFileSettingModal } = useModalFileSetting()
   const { openModal: openShortcutModal } = useModalShortcut()
-  const { openModal: openSessionModal } = useModalSession()
-  const setEditingSession = useSetAtom(editingSessionAtom)
+  const editSession = useSetAtom(openSessionEditorAtom)
   const currentSessionId = useAtomValue(currentSessionIdAtom)
   const tab = useAtomValue(selectedTabAtom)
   const options = { store: tab?.store }
@@ -61,12 +59,6 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
     const unsubscribe = ElectronService.onWindowMaximizeChanged(setIsMaximized)
     return unsubscribe
   }, [])
-
-  // 新建 SSH 会话
-  const handleCreateSession = (): void => {
-    setEditingSession(null)
-    openSessionModal()
-  }
 
   // 新建 Agent 任务
   const handleNewTask = async (): Promise<void> => {
@@ -128,7 +120,7 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
             id="popover-session"
             style={{ positionAnchor: '--anchor-session' } as React.CSSProperties}
           >
-            <MenuButton onClick={handleCreateSession}>新建SSH会话</MenuButton>
+            <MenuButton onClick={() => editSession(null)}>新建 SSH 会话</MenuButton>
             <MenuButton onClick={handleNewTask}>新建Agent任务</MenuButton>
           </TopDropdown>
           <TopButton
@@ -186,51 +178,39 @@ export const DraggableTopBar: React.FC<ComponentProps<'header'>> = () => {
         <div className="flex items-center space-x-2">
           {/* 主题切换按钮 */}
           <button
-            className="w-8 h-8 rounded-md text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--ash-accent-subtle)] transition-all duration-200 flex items-center justify-center group"
+            className="w-8 h-8 rounded-md text-[var(--color-text-secondary)] transition-all duration-200 flex items-center justify-center group"
             onClick={toggleTheme}
             title={isDark ? '切换到亮色模式' : '切换到暗色模式'}
           >
-            {isDark ? (
-              <Icon name="sun" size="sm" className="group-hover:scale-110 transition-transform" />
-            ) : (
-              <Icon name="moon" size="sm" className="group-hover:scale-110 transition-transform" />
-            )}
+            {isDark ? <Icon name="sun" size="sm" /> : <Icon name="moon" size="sm" />}
           </button>
 
           <button
-            className="w-8 h-8 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-gray-200 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center group"
+            className="w-8 h-8 rounded-md text-[var(--color-text-tertiary)] transition-all duration-200 flex items-center justify-center group"
             onClick={() => ElectronService.minimizeFocusedWindow()}
             title="最小化窗口"
           >
-            <Icon name="minus" size="sm" className="group-hover:scale-110 transition-transform" />
+            <Icon name="minus" size="sm" />
           </button>
 
           <button
-            className="w-8 h-8 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-gray-200 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center group"
+            className="w-8 h-8 rounded-md text-[var(--color-text-tertiary)] transition-all duration-200 flex items-center justify-center group"
             onClick={() => ElectronService.toggleMaximizeFocusedWindow()}
             title={isMaximized ? '恢复窗口' : '最大化窗口'}
           >
             {isMaximized ? (
-              <Icon
-                name="window-restore"
-                size="sm"
-                className="group-hover:scale-110 transition-transform"
-              />
+              <Icon name="window-restore" size="sm" />
             ) : (
-              <Icon
-                name="maximize-2"
-                size="sm"
-                className="group-hover:scale-110 transition-transform"
-              />
+              <Icon name="maximize-2" size="sm" />
             )}
           </button>
 
           <button
-            className="w-8 h-8 mr-3 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-error)] hover:bg-gray-200 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center group"
+            className="w-8 h-8 mr-3 rounded-md text-[var(--color-text-tertiary)] transition-all duration-200 flex items-center justify-center group"
             onClick={() => ElectronService.closeFocusedWindow()}
             title="关闭窗口"
           >
-            <Icon name="x" size="sm" className="group-hover:scale-110 transition-transform" />
+            <Icon name="x" size="sm" />
           </button>
         </div>
       </div>

@@ -31,11 +31,16 @@ import {
 import { ToastHost } from '@/components/Toast'
 import { StatusBar } from '@/components/StatusBar'
 import { SessionPanels } from './components/SessionPanels'
-import { selectedTabAtom } from '@/store'
-import { useAtomValue } from 'jotai'
+import { selectedTabAtom, loadSessionsAtom } from '@/store'
+import { useEffect } from 'react'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useConfig } from '@/hooks'
 
 const App: React.FC = () => {
+  const loadSessions = useSetAtom(loadSessionsAtom)
+  useEffect(() => {
+    void loadSessions()
+  }, [loadSessions])
   const tab = useAtomValue(selectedTabAtom)
   const { updateConfigField } = useConfig()
 

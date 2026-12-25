@@ -1,3 +1,4 @@
+import { SessionLauncher } from '../SessionManager/SessionLauncher'
 import { Icon } from '@/components/Icon'
 import { useConfig, useTerminalConnection } from '@/hooks'
 import { SSHService } from '@/services'
@@ -53,10 +54,11 @@ function TabButton({ tab, active }: { tab: SessionTab; active: boolean }): React
         'flex shrink-0 items-center border-r border-r-[var(--color-border-primary)] border-t-2 border-t-transparent px-1',
         active
           ? 'bg-[var(--color-bg-primary)] border-t-[var(--ash-accent)] text-[var(--color-text-primary)] font-medium'
-          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]'
+          : 'text-[var(--color-text-secondary)]'
       )}
     >
       <button
+        data-indicator="bottom"
         aria-pressed={active}
         title={`${tab.name} · ${labels[tab.status]}`}
         onClick={() => select(tab.id)}
@@ -77,7 +79,7 @@ function TabButton({ tab, active }: { tab: SessionTab; active: boolean }): React
       <button
         aria-label={`关闭 ${tab.name}`}
         title="断开并关闭标签"
-        className="p-1.5 rounded hover:bg-[var(--color-bg-tertiary)]"
+        className="p-1.5 rounded"
         onClick={() => close(tab.id)}
       >
         <Icon name="x" size="sm" />
@@ -94,12 +96,19 @@ export const TerminalListContent: React.FC = () => {
   const { config: preferences } = useConfig()
   return (
     <div className="flex flex-col h-full bg-[var(--color-terminal-bg)]">
-      <div className="flex h-10 shrink-0 text-xs border-b border-[var(--color-border-primary)] bg-[var(--color-bg-secondary)]">
+      <div className="flex h-[42px] shrink-0 text-[13px] text-[var(--color-text-primary)] border-b border-[var(--color-border-primary)] bg-[var(--color-bg-secondary)]">
         <nav
           aria-label="终端标签"
           className="flex flex-1 min-w-0 overflow-x-auto overflow-y-hidden"
         >
-          {!selected && <span className="my-auto px-3">终端</span>}
+          {!selected && (
+            <span className="my-auto flex items-center gap-2 px-4 font-semibold">
+              <span aria-hidden="true" className="font-mono text-base text-[var(--ash-accent)]">
+                &gt;_
+              </span>
+              终端
+            </span>
+          )}
           {tabs.map((tab) => (
             <TabButton key={tab.id} tab={tab} active={selected === tab} />
           ))}
@@ -107,17 +116,11 @@ export const TerminalListContent: React.FC = () => {
         {selected && (
           <div className="flex shrink-0 items-center px-2 gap-1">
             {selected.status !== 'connecting' && (
-              <button
-                className="px-2 py-1 rounded hover:bg-[var(--color-bg-tertiary)]"
-                onClick={() => open(selected.config, true)}
-              >
+              <button className="px-2 py-1 rounded" onClick={() => open(selected.config, true)}>
                 重连
               </button>
             )}
-            <button
-              className="px-2 py-1 rounded hover:bg-[var(--color-bg-tertiary)]"
-              onClick={() => close(selected.id)}
-            >
+            <button className="px-2 py-1 rounded" onClick={() => close(selected.id)}>
               {selected.status === 'connecting'
                 ? '取消'
                 : selected.status === 'connected'
@@ -128,11 +131,7 @@ export const TerminalListContent: React.FC = () => {
         )}
       </div>
       <div className="relative flex-1 min-h-0 xterm-text-selectable">
-        {!selected && (
-          <div className="p-4 text-sm text-[var(--color-text-secondary)]">
-            在右侧 SSH 会话中点击连接，打开终端标签页。
-          </div>
-        )}
+        {!selected && <SessionLauncher />}
         {tabs.map((tab) => (
           <TerminalPane
             key={tab.generation}

@@ -1,4 +1,5 @@
 import type { SSHConfig } from '@shared/models'
+import { SSHService } from '@/services/SSHService'
 import { atom, createStore } from 'jotai'
 
 export type SSHConnectionStatus = 'disconnected' | 'connecting' | 'connected'
@@ -12,6 +13,24 @@ export interface SessionTab {
 }
 
 export const sessionsAtom = atom<SSHConfig[]>([])
+export const sessionLoadAtom = atom<'idle' | 'loading' | 'ready' | 'error'>('idle')
+export const loadSessionsAtom = atom(null, async (get, set) => {
+  if (get(sessionLoadAtom) === 'loading') return
+  set(sessionLoadAtom, 'loading')
+  try {
+    // 如果读取期间编辑器已保存，重新获取，避免旧快照覆盖新配置。
+    let before: SSHConfig[]
+    let saved: SSHConfig[]
+    do {
+      before = get(sessionsAtom)
+      saved = await SSHService.getSessions()
+    } while (before !== get(sessionsAtom))
+    set(sessionsAtom, saved)
+    set(sessionLoadAtom, 'ready')
+  } catch {
+    set(sessionLoadAtom, 'error')
+  }
+})
 export const activeTerminalSessionsAtom = atom<SessionTab[]>([])
 export const selectedTabIdAtom = atom<string | null>(null)
 export const selectedTabAtom = atom((get) =>
