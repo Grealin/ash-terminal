@@ -131,9 +131,9 @@ export function registerAiHandlers(): void {
    * 停止当前任务的执行
    * - 中断正在执行的 Agent 操作
    */
-  ipcMain.handle('stopTask', (_, sessionId: string) => {
+  ipcMain.handle('stopTask', async (_, sessionId: string) => {
     try {
-      taskManager.stopTask(sessionId)
+      await taskManager.stopTask(sessionId)
       return { success: true }
     } catch (error) {
       console.error('Failed to stop task:', error)

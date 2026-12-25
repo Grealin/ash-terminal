@@ -1,6 +1,7 @@
 import { getAiConfig } from '@/lib/AiConfigStore'
 import { ChatCompletionTool } from '@shared/models/OpenAICompatible'
 import { EventEmitter } from 'events'
+import { randomUUID } from 'node:crypto'
 import { checkCommandApproval } from './commandApproval'
 import {
   BaseTool,
@@ -35,6 +36,10 @@ export interface ApprovalResponse {
   reason?: string
 }
 
+const APPROVAL_TIMEOUT_MS = 60_000
+const TIMEOUT_REASON = '审批超时（60 秒未响应），已自动拒绝执行'
+export const STOP_REASON = '回答已停止，已自动拒绝执行'
+
 /**
  * 输出截断配置
  * 防止工具返回过大数据撑爆 Agent 上下文窗口
@@ -58,15 +63,18 @@ export class ToolManager extends EventEmitter {
   private tools: Map<string, BaseTool>
   private pendingApprovals: Map<
     string,
-    { sessionId: string; resolve: (response: ApprovalResponse) => void }
+    {
+      sessionId: string
+      expiresAt: number
+      timer: NodeJS.Timeout
+      resolve: (response: ApprovalResponse) => void
+    }
   >
-  private pendingTimeouts: Map<string, NodeJS.Timeout> // 修复问题3：保存超时定时器引用
 
   constructor() {
     super()
     this.tools = new Map()
     this.pendingApprovals = new Map()
-    this.pendingTimeouts = new Map()
     this.registerDefaultTools()
   }
 
@@ -135,7 +143,8 @@ export class ToolManager extends EventEmitter {
   async executeTool(
     toolName: string,
     context: ToolContext,
-    params: Record<string, any>
+    params: Record<string, any>,
+    signal?: AbortSignal
   ): Promise<ToolResult> {
     const tool = this.getTool(toolName)
     if (!tool) {
@@ -147,7 +156,8 @@ export class ToolManager extends EventEmitter {
 
     try {
       // 检查是否需要批准
-      const needsApproval = await this.checkToolApproval(toolName, params)
+      const needsApproval = this.checkToolApproval(toolName, params)
+      if (signal?.aborted) return { success: false, error: STOP_REASON }
       if (needsApproval.needsApproval) {
         // 需要批准，向前端发送批准请求并等待响应
         const approvalResponse = await this.requestApproval(
@@ -165,7 +175,8 @@ export class ToolManager extends EventEmitter {
         }
       }
 
-      // 批准通过或不需要批准，执行工具
+      // 批准与实际执行之间仍可能收到停止请求。
+      if (signal?.aborted) return { success: false, error: STOP_REASON }
       const result = await tool.execute(context, params)
       return this.truncateResult(result)
     } catch (error) {
@@ -180,10 +191,10 @@ export class ToolManager extends EventEmitter {
    * 检查工具是否需要用户批准
    * @returns { needsApproval: boolean, reason?: string }
    */
-  private async checkToolApproval(
+  private checkToolApproval(
     toolName: string,
     params: Record<string, any>
-  ): Promise<{ needsApproval: boolean; reason?: string }> {
+  ): { needsApproval: boolean; reason?: string } {
     try {
       const config = getAiConfig()
       const { autoApproval } = config.userSettings
@@ -236,7 +247,7 @@ export class ToolManager extends EventEmitter {
     params: Record<string, any>,
     reason: string
   ): Promise<ApprovalResponse> {
-    const requestId = `${sessionId}-${toolName}-${Date.now()}`
+    const requestId = randomUUID()
 
     const request: ApprovalRequest = {
       requestId,
@@ -246,59 +257,42 @@ export class ToolManager extends EventEmitter {
       reason
     }
 
-    // 创建 Promise 等待批准响应
-    const approvalPromise = new Promise<ApprovalResponse>((resolve) => {
-      this.pendingApprovals.set(requestId, { sessionId, resolve })
-
-      // 设置超时（60秒）- 修复问题3：保存超时定时器引用
-      const timeoutId = setTimeout(() => {
-        if (this.pendingApprovals.has(requestId)) {
-          this.pendingApprovals.delete(requestId)
-          this.pendingTimeouts.delete(requestId)
-          resolve({
-            requestId,
-            approved: false,
-            reason: '批准请求超时'
-          })
-        }
-      }, 60000)
-
-      // 保存超时定时器引用，以便在正常响应时清除
-      this.pendingTimeouts.set(requestId, timeoutId)
+    return new Promise<ApprovalResponse>((resolve) => {
+      const expiresAt = Date.now() + APPROVAL_TIMEOUT_MS
+      const timer = setTimeout(() => {
+        this.handleApprovalResponse({ requestId, approved: false, reason: TIMEOUT_REASON })
+      }, APPROVAL_TIMEOUT_MS)
+      this.pendingApprovals.set(requestId, { sessionId, expiresAt, timer, resolve })
+      this.emit('approval-request', request)
     })
-
-    // 发送批准请求事件到前端
-    this.emit('approval-request', request)
-
-    return approvalPromise
   }
 
   /**
    * 处理批准响应（由 IPC handler 调用）
-   * 修复问题3：清除超时定时器
+   * 手动响应、超时和停止共用同一出口；迟到或重复的响应无效。
    */
   handleApprovalResponse(response: ApprovalResponse): void {
-    const resolver = this.pendingApprovals.get(response.requestId)
-    if (resolver) {
-      this.pendingApprovals.delete(response.requestId)
-
-      // 清除超时定时器
-      const timeoutId = this.pendingTimeouts.get(response.requestId)
-      if (timeoutId) {
-        clearTimeout(timeoutId)
-        this.pendingTimeouts.delete(response.requestId)
-      }
-
-      resolver.resolve(response)
-    }
+    const { requestId } = response
+    const pending = this.pendingApprovals.get(requestId)
+    if (!pending) return
+    this.pendingApprovals.delete(requestId)
+    clearTimeout(pending.timer)
+    pending.resolve(
+      Date.now() >= pending.expiresAt
+        ? { requestId, approved: false, reason: TIMEOUT_REASON }
+        : response
+    )
   }
 
-  cancelApprovals(sessionId: string): void {
+  cancelApprovals(sessionId: string): number {
+    let cancelled = 0
     for (const [requestId, pending] of this.pendingApprovals) {
       if (pending.sessionId === sessionId) {
-        this.handleApprovalResponse({ requestId, approved: false, reason: '任务已停止' })
+        this.handleApprovalResponse({ requestId, approved: false, reason: STOP_REASON })
+        cancelled++
       }
     }
+    return cancelled
   }
 
   /**

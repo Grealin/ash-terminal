@@ -126,10 +126,10 @@ export class TaskManager {
   /**
    * 停止当前任务的执行
    */
-  stopTask(sessionId: string): void {
+  async stopTask(sessionId: string): Promise<void> {
     const agent = agentPool.getAgent(sessionId)
     if (agent) {
-      agent.stop()
+      await agent.stop()
     }
   }
 

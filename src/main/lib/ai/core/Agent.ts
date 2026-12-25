@@ -10,8 +10,8 @@ import { EventEmitter } from 'events'
 import OpenAI from 'openai'
 import { getPTYWorkingDirectory } from '@/lib/WorkingDirectory'
 import { taskStoreManager } from '../storage/TaskStore'
-import { ToolContext } from '../tools/BaseTool'
-import { toolManager } from '../tools/ToolManager'
+import type { ToolContext, ToolResult } from '../tools/BaseTool'
+import { STOP_REASON, toolManager } from '../tools/ToolManager'
 import { classifyApiError, createUserStopError } from './AiErrorHandler'
 import { PromptProvider } from './Prompt'
 import { retryOnRateLimit } from './ApiRetry'
@@ -50,6 +50,7 @@ export class Agent extends EventEmitter {
   private isRunning: boolean = false
   private taskStore: ReturnType<typeof taskStoreManager.getStore>
   private currentAbortController: AbortController | null = null
+  private stopping: { promise: Promise<void>; resolve: () => void } | null = null
 
   constructor(config: AgentConfig) {
     super()
@@ -139,7 +140,7 @@ export class Agent extends EventEmitter {
    * @param mode AI 模式（AGENT 可使用工具，ASK 仅回答问题），如不传则使用 Agent 配置的默认模式
    */
   async ask(question: string, mode?: AiMode): Promise<void> {
-    if (this.isRunning) {
+    if (this.currentAbortController) {
       this.emit(AgentEvent.ERROR, { message: 'Agent 正在运行中' })
       return
     }
@@ -175,6 +176,7 @@ export class Agent extends EventEmitter {
             role: MessageRole.SYSTEM,
             content: await this.getSystemPrompt(currentMode)
           }
+          if (!this.isRunning) return
           this.conversationHistory.push(systemMessage)
           // 保存系统消息到数据库
           this.taskStore.addMessage(systemMessage)
@@ -183,6 +185,7 @@ export class Agent extends EventEmitter {
 
       // 检查并更新系统提示词（确保与当前模式匹配）
       await this.ensureSystemPromptMatchesMode(currentMode)
+      if (!this.isRunning) return
 
       // 添加用户消息
       const userMessage = {
@@ -206,10 +209,18 @@ export class Agent extends EventEmitter {
       }
     } catch (error) {
       const provider = getActiveProvider()
-      this.emit(AgentEvent.ERROR, classifyApiError(error, provider))
+      this.emit(
+        AgentEvent.ERROR,
+        this.currentAbortController?.signal.aborted
+          ? createUserStopError(provider)
+          : classifyApiError(error, provider)
+      )
     } finally {
       this.currentAbortController = null
       this.isRunning = false
+      const stopping = this.stopping
+      this.stopping = null
+      stopping?.resolve()
       this.emit(AgentEvent.DONE)
     }
   }
@@ -296,6 +307,7 @@ export class Agent extends EventEmitter {
         response = await this.handleNonStreamingResponseWithTools(request)
       }
 
+      if (!this.isRunning) return
       const choice = response.choices[0]
       if (!choice) break
 
@@ -306,6 +318,8 @@ export class Agent extends EventEmitter {
 
         // 执行工具调用
         await this.executeToolCalls(choice.message.tool_calls)
+        // 审批终止原因已经通过工具结果传递，不再额外发出用户中止错误。
+        if (this.stopping) return
       } else {
         // 没有工具调用，任务完成
         this.addMessageToHistory(choice.message)
@@ -476,6 +490,7 @@ export class Agent extends EventEmitter {
    * 执行工具调用
    */
   private async executeToolCalls(toolCalls: any[]): Promise<void> {
+    const history = this.conversationHistory
     // 解析 PTY Shell 的当前工作目录，注入工具上下文
     const workingDirectory = await getPTYWorkingDirectory(this.config.sessionId)
     const context: ToolContext = {
@@ -484,9 +499,15 @@ export class Agent extends EventEmitter {
     }
 
     for (const toolCall of toolCalls) {
-      // 检查是否被停止
+      if (history !== this.conversationHistory) return
+      // 原生协议的每个 tool_call_id 必须有对应结果，包括停止时尚未开始的调用。
       if (!this.isRunning) {
-        return
+        this.addMessageToHistory({
+          role: MessageRole.TOOL,
+          tool_call_id: toolCall.id,
+          content: JSON.stringify({ success: false, error: STOP_REASON })
+        })
+        continue
       }
 
       const toolName = toolCall.function.name
@@ -501,21 +522,8 @@ export class Agent extends EventEmitter {
         continue
       }
 
-      // 发送工具调用事件
-      this.emit(AgentEvent.TOOL_CALL, {
-        name: toolName,
-        params
-      })
-
-      // 执行工具
-      const result = await toolManager.executeTool(toolName, context, params)
-      if (!this.isRunning) return
-
-      // 发送工具执行结果事件
-      this.emit(AgentEvent.TOOL_RESULT, {
-        name: toolName,
-        result
-      })
+      const result = await this.runTool(toolName, context, params)
+      if (history !== this.conversationHistory) return
 
       // 将工具执行结果添加到对话历史
       this.addMessageToHistory({
@@ -524,6 +532,19 @@ export class Agent extends EventEmitter {
         content: JSON.stringify(result)
       })
     }
+  }
+
+  private async runTool(
+    name: string,
+    context: ToolContext,
+    params: Record<string, unknown>
+  ): Promise<ToolResult> {
+    const signal = this.currentAbortController?.signal
+    this.emit(AgentEvent.TOOL_CALL, { name, params })
+    const result = await toolManager.executeTool(name, context, params, signal)
+    // 停止时也必须通知渲染进程并写入工具结果，不能留下永久的调用中状态。
+    this.emit(AgentEvent.TOOL_RESULT, { name, result })
+    return result
   }
 
   /**
@@ -605,17 +626,23 @@ export class Agent extends EventEmitter {
   /**
    * 停止当前运行
    */
-  stop(): void {
+  stop(): Promise<void> | void {
+    if (this.stopping) return this.stopping.promise
     this.isRunning = false
-    this.currentAbortController?.abort()
     toolManager.cancelApprovals(this.config.sessionId)
+    if (!this.currentAbortController) return
+    // 同一轮的所有停止请求共用一个完成信号，由 ask 的 finally 在历史写入后释放。
+    this.stopping = Promise.withResolvers<void>()
+    this.currentAbortController.abort()
+    return this.stopping.promise
   }
 
-  dispose(): void {
-    this.stop()
+  dispose(): Promise<void> | void {
+    const finished = this.stop()
     this.removeAllListeners()
     // 被取消的异步调用仍可能在释放后报告错误。
     this.on(AgentEvent.ERROR, () => undefined)
+    return finished
   }
 
   /**
@@ -634,6 +661,7 @@ export class Agent extends EventEmitter {
 
     // 生成当前模式应该使用的系统提示词
     const expectedSystemPrompt = await this.getSystemPrompt(currentMode)
+    if (!this.isRunning) return
 
     // 如果系统提示词不匹配，则更新
     if (firstMessage.content !== expectedSystemPrompt) {
@@ -680,7 +708,7 @@ export class Agent extends EventEmitter {
       }
 
       const choice = response.choices[0]
-      if (!choice || !choice.message.content) break
+      if (!this.isRunning || !choice || !choice.message.content) break
 
       // 检测并提取 thought
       const thought = this.extractXMLThought(choice.message.content)
@@ -700,6 +728,7 @@ export class Agent extends EventEmitter {
 
         // 执行工具调用
         await this.executeXMLToolCalls(xmlToolCalls)
+        if (this.stopping) return
 
         // 工具执行完成后，继续循环让 AI 根据 observation 生成下一步响应
         continue
@@ -783,6 +812,7 @@ export class Agent extends EventEmitter {
   private async executeXMLToolCalls(
     toolCalls: Array<{ name: string; params: any }>
   ): Promise<void> {
+    const history = this.conversationHistory
     // 解析 PTY Shell 的当前工作目录，注入工具上下文
     const workingDirectory = await getPTYWorkingDirectory(this.config.sessionId)
     const context: ToolContext = {
@@ -798,21 +828,8 @@ export class Agent extends EventEmitter {
 
       const { name, params } = toolCall
 
-      // 发送工具调用事件
-      this.emit(AgentEvent.TOOL_CALL, {
-        name,
-        params
-      })
-
-      // 执行工具
-      const result = await toolManager.executeTool(name, context, params)
-      if (!this.isRunning) return
-
-      // 发送工具执行结果事件
-      this.emit(AgentEvent.TOOL_RESULT, {
-        name,
-        result
-      })
+      const result = await this.runTool(name, context, params)
+      if (history !== this.conversationHistory) return
 
       // 将工具执行结果添加到对话历史（XML 格式）
       const observationContent = `<observation>${JSON.stringify(result)}</observation>`
