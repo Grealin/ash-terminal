@@ -18,6 +18,7 @@ export class SSH2Wrapper extends EventEmitter {
   private connected: boolean = false
   private shell: Channel | null = null
   private cancelConnect?: () => void
+  private readonly pendingCommands = new Set<() => void>()
   private disposed = false
   private shellPid: number | null = null
 
@@ -143,38 +144,47 @@ export class SSH2Wrapper extends EventEmitter {
     }
 
     return new Promise((resolve, reject) => {
-      // 设置超时
+      let channel: Channel | undefined
+      let stdout = ''
+      let stderr = ''
+      const onData = (data: Buffer): void => {
+        stdout += data.toString()
+      }
+      const onStderr = (data: Buffer): void => {
+        stderr += data.toString()
+      }
+      const finish = (error?: unknown, code = 0): void => {
+        if (!this.pendingCommands.delete(cancel)) return
+        clearTimeout(timeout)
+        channel?.off('data', onData)
+        channel?.stderr.off('data', onStderr)
+        if (error) reject(error)
+        else resolve({ stdout, stderr, code: code ?? 0 })
+        stdout = stderr = ''
+      }
+      const cancel = (): void => finish(new Error('SSH 连接已关闭'))
       const timeout = setTimeout(() => {
-        reject(new Error('Command execution timeout'))
-      }, 180000) // 3分钟超时
-
-      this.client.exec(command, (err, stream) => {
-        if (err) {
-          clearTimeout(timeout)
-          reject(err)
-          return
-        }
-
-        let stdout = ''
-        let stderr = ''
-        const exitCode = 0
-
-        stream
-          .on('close', (code: number) => {
-            clearTimeout(timeout)
-            resolve({ stdout, stderr, code: code ?? exitCode })
-          })
-          .on('data', (data: Buffer) => {
-            stdout += data.toString()
-          })
-          .stderr.on('data', (data: Buffer) => {
-            stderr += data.toString()
-          })
-          .on('error', (error: Error) => {
-            clearTimeout(timeout)
-            reject(error)
-          })
-      })
+        finish(new Error('Command execution timeout'))
+        channel?.destroy()
+      }, 180000)
+      this.pendingCommands.add(cancel)
+      try {
+        this.client.exec(command, (err, stream) => {
+          if (err) return finish(err)
+          if (!this.pendingCommands.has(cancel)) {
+            stream.destroy()
+            return
+          }
+          channel = stream
+          stream.once('close', (code: number) => finish(undefined, code))
+          stream.on('error', finish)
+          stream.stderr.on('error', finish)
+          stream.on('data', onData)
+          stream.stderr.on('data', onStderr)
+        })
+      } catch (error) {
+        finish(error)
+      }
     })
   }
 
@@ -193,10 +203,14 @@ export class SSH2Wrapper extends EventEmitter {
     this.disposed = true
     this.cancelConnect?.()
     this.connected = false
-    this.closeShell()
-    this.removeAllListeners()
-    // 保留 client 的 error 处理器，接收断开过程中迟到的错误。
-    this.client.destroy()
+    for (const cancel of this.pendingCommands) cancel()
+    try {
+      this.closeShell()
+    } finally {
+      this.removeAllListeners()
+      // 保留 client 的 error 处理器，接收断开过程中迟到的错误。
+      this.client.destroy()
+    }
   }
 
   /**
@@ -358,11 +372,12 @@ export class SSH2Wrapper extends EventEmitter {
    */
   closeShell(): void {
     if (this.shell) {
-      this.shell.removeAllListeners()
-      this.shell.on('error', () => {})
-      this.shell.end()
+      const shell = this.shell
       this.shell = null
       this.shellPid = null
+      shell.removeAllListeners()
+      shell.on('error', () => {})
+      shell.end()
     }
   }
 
